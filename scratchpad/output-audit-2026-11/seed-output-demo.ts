@@ -9,12 +9,16 @@
  *   작가노트 중간 973자(상위 10% 2,091자 · 최대 4,526자) · 43%가 작품별 설명(최대 11개, 본문 평균 352자 · 최대 1,565자)
  *   약력 개인전 평균 3(최대 14) · 단체전 평균 10(최대 46) · 아트페어 최대 40 · 수상 최대 9 · 학력은 아무도 안 적음
  * 회원 작가 8명(데모 계정) + 비회원 작가 2명 · 전시 종료 · 판매 14점(카드/현금) · 정산 확인 요청 중.
+ *
+ * `--many` — '많을 때' 공모(따로 만든다): 작가 30명(회원 8 + 비회원 22) · 작품 약 400점 · 판매 100여 점.
+ *   첫 작가는 상한 끝까지 — 출품 100점(상한) · 작가노트 12,000자 · 단체전 120줄 · 작품별 설명 11개(1,500자씩) · 지원서 사진 10장(상한) · 약력 5,000자(상한)
  */
 import prisma from '../../backend/src/lib/prisma';
 import { createGuestArtist, deleteGuestUsers, guestIdsOfExhibitions } from '../../backend/src/lib/guestArtists';
 import { ARTIST_APPLY_TERMS_VERSION, ARTIST_APPLY_TERMS_HASH } from '../../backend/src/lib/terms';
 
-const TITLE = '[점검] 2027 봄 기획전 《겹과 결》';
+const MANY = process.argv.includes('--many');
+const TITLE = MANY ? '[점검] 많을 때 — 2027 대규모 단체전' : '[점검] 2027 봄 기획전 《겹과 결》';
 const CLEAN = process.argv.includes('--clean');
 
 const dbUrl = process.env.DATABASE_URL ?? '';
@@ -77,6 +81,16 @@ const GUESTS = [
   { name: '한지우', n: 3, note: 0, sec: 0, solo: 1, group: 2, fair: 0, award: 0 },   // 비회원 · 작가노트 없음
   { name: '윤서해', n: 8, note: 900, sec: 2, solo: 2, group: 6, fair: 1, award: 0 },
 ];
+if (MANY) {
+  // 첫 작가는 상한 끝까지, 나머지는 실서버 분포의 보통 크기
+  SHAPES[0] = { n: 100, note: 12000, sec: 11, solo: 14, group: 120, fair: 40, award: 9 };
+  const FAMILY = ['김', '이', '박', '최', '정', '조', '장', '임', '신', '권', '황', '안', '송', '류', '홍', '전', '고', '문', '양', '손', '배', '백'];
+  const GIVEN = ['다은', '서준', '하린', '지안', '도윤', '예린', '시우', '유나', '민재', '서아', '건우', '채원', '은호', '나윤', '태오', '소율', '이안', '라희', '준서', '가온', '보민', '해솔'];
+  GUESTS.length = 0;
+  for (let i = 0; i < 22; i++) {
+    GUESTS.push({ name: `${FAMILY[i]}${GIVEN[i]}`, n: [6, 8, 9, 10, 12, 14, 18][i % 7]!, note: [0, 600, 973, 1500, 2091][i % 5]!, sec: i % 4 === 0 ? 2 : 0, solo: i % 5, group: 3 + (i % 9), fair: i % 3, award: i % 2 });
+  }
+}
 const MEMBER_EMAILS = ['yunseo.kang', 'haewon.noh', 'jiho.moon', 'somin.bae', 'jinwoo.seo', 'harin.oh', 'sea.lim', 'dokyung.han'].map((s) => `${s}@demo.artlink.local`);
 
 const QUESTIONS = [
@@ -110,7 +124,7 @@ function submissionOf(name: string, tel: string, email: string | null, shape: ty
     cv: { nameKo: name, nameEn: '', tel, email: email ?? '', education: [], solo: entries(shape.solo, 'solo'), group: entries(shape.group, 'group'), artFair: entries(shape.fair, 'fair'), award: entries(shape.award, 'award') },
     note: shape.note || shape.sec ? {
       statement: prose(shape.note),
-      sections: secTitles.map((w, i) => ({ title: w.title, body: prose(ai === 5 && i === 0 ? 1565 : 150 + Math.floor(rnd() * 500)) })),
+      sections: secTitles.map((w, i) => ({ title: w.title, body: prose(MANY && ai === 0 ? 1500 : ai === 5 && i === 0 ? 1565 : 150 + Math.floor(rnd() * 500)) })),
     } : null,
   };
 }
@@ -138,7 +152,7 @@ async function main() {
 
   const ex = await prisma.exhibition.create({
     data: {
-      title: TITLE, type: 'GROUP', capacity: 10, region: gallery.region ?? 'SEOUL',
+      title: TITLE, type: 'GROUP', capacity: MANY ? 30 : 10, region: gallery.region ?? 'SEOUL',
       description: `<p>${PARAS[2]}</p><p>${PARAS[3]}</p><p>열 명의 작가가 저마다의 겹과 결로 봄을 맞는다. 회화와 한지 작업 아흔 점을 한자리에 건다.</p>`,
       imageUrl: '/demo-art/water-memory.jpg', status: 'APPROVED', hostType: 'GALLERY', galleryId: gallery.id,
       deadlineStart: day(-70), deadline: day(-50), selectionDeadline: day(-45), submissionDeadline: day(-30),
@@ -149,7 +163,9 @@ async function main() {
 
   let total = 0;
   const sold: { uid: number; idx: number; title: string; price: number }[] = [];
+  const worksByUid = new Map<number, { title: string }[]>();
   const putSubmission = async (uid: number, s: ReturnType<typeof submissionOf>, by: number) => {
+    worksByUid.set(uid, s.works);
     await prisma.exhibitionSubmission.create({
       data: { exhibitionId: ex.id, userId: uid, updatedById: by, representativeIndex: Math.min(1, s.works.length - 1),
         artworkList: JSON.stringify(s.works), cv: JSON.stringify(s.cv), note: s.note ? JSON.stringify(s.note) : null },
@@ -163,9 +179,11 @@ async function main() {
     const s = submissionOf(u.name, `010-0000-${String(1000 + i * 111).slice(0, 4)}`, u.email, shape, i);
     await prisma.application.create({
       data: {
-        exhibitionId: ex.id, userId: u.id, status: 'ACCEPTED', biography: prose(260 + i * 60),
-        career: JSON.stringify({ education: i % 3 === 0 ? [{ year: '2018', content: '예술대학 회화과 졸업' }] : [], solo: s.cv.solo.slice(0, 6), group: s.cv.group.slice(0, 12), artFair: s.cv.artFair.slice(0, 6), award: s.cv.award }),
-        artworkImages: JSON.stringify(s.works.slice(0, 5 + (i % 6)).map((w) => w.image)),
+        exhibitionId: ex.id, userId: u.id, status: 'ACCEPTED', biography: MANY && i === 0 ? prose(5000) : prose(260 + i * 60),
+        career: JSON.stringify(MANY && i === 0
+          ? { education: [{ year: '2018', content: '예술대학 회화과 졸업' }, { year: '2021', content: '같은 대학원 회화과 수료' }], solo: s.cv.solo, group: s.cv.group.slice(0, 46), artFair: s.cv.artFair, award: s.cv.award }
+          : { education: i % 3 === 0 ? [{ year: '2018', content: '예술대학 회화과 졸업' }] : [], solo: s.cv.solo.slice(0, 6), group: s.cv.group.slice(0, 12), artFair: s.cv.artFair.slice(0, 6), award: s.cv.award }),
+        artworkImages: JSON.stringify(s.works.slice(0, MANY && i === 0 ? 10 : 5 + (i % 6)).map((w) => w.image)),
         customAnswers: JSON.stringify([
           { fieldId: 'q-schedule', value: i % 2 ? '주말 오전에 직접 가져가겠습니다. 대형 작품 두 점은 화물로 따로 보냅니다.' : '3월 둘째 주 평일 오후 가능합니다.' },
           { fieldId: 'q-space', value: i % 2 ? '2층 소전시실' : '1층 메인홀' },
@@ -183,7 +201,14 @@ async function main() {
   }
 
   // 판매·비율 — 카드/현금을 섞는다. 확인 요청은 회원에게만(비회원은 요청 없음, 규칙 91)
-  const picked = sold.slice(0, 14);
+  if (MANY) {
+    const first = members[0]!.id;
+    const have = new Set(sold.filter((x) => x.uid === first).map((x) => x.idx));
+    for (let idx = 0; idx < 100 && sold.filter((x) => x.uid === first).length < 40; idx++) {
+      if (!have.has(idx)) sold.push({ uid: first, idx, title: worksByUid.get(first)![idx]!.title, price: PRICES[idx % PRICES.length]! });
+    }
+  }
+  const picked = MANY ? sold : sold.slice(0, 14);
   await prisma.artworkSale.createMany({
     data: picked.map((s, i) => ({ exhibitionId: ex.id, artistUserId: s.uid, artworkIndex: s.idx, title: s.title, soldPrice: s.price, paymentMethod: i % 3 === 1 ? 'CASH' : 'CARD' })),
   });
