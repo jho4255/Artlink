@@ -9,7 +9,7 @@
  * 그리고 인쇄 경로로는 **사이트가 파일을 받을 수 없다** — 만든 PDF 를 홈페이지·지원서에 바로 붙일 길이 없었다.
  *
  * 지금은 누르면 파일이 내려받아진다. 쪽마다 그림 한 장(JPEG)이라 글자 선택·검색은 안 된다 — 그게 필요한 사람은
- * 저장 창의 '글자가 살아 있는 PDF'(인쇄 경로)를 고른다.
+ * 저장 창의 '글자가 살아 있는 PDF'(인쇄 경로)를 고른다. 연락처(이메일·인스타그램·홈페이지·QR)는 눌린다 — 그 자리에 링크 칸을 얹는다(2026-11-30).
  *
  * ## 용량
  * 국내 공모의 파일 한도는 대개 10MB 다(SeMA·리플랫 등, 2026-09 조사). 기준 해상도(≈240dpi · JPEG 0.9)로 한 번 굽고,
@@ -24,7 +24,7 @@ import api from '@/lib/axios';
 import { prefetchImages, recoverFailed } from '@/lib/imageFetch';
 import { triggerDownload } from '@/lib/operationPdf';
 import {
-  applyDesign, bookImageUrls, buildPortfolioPages, normalizePdfDesign, portfolioFileName, themeById, waitPageImages,
+  applyDesign, bookImageUrls, buildPortfolioPages, normalizePdfDesign, portfolioFileName, themeById, waitPageFonts, waitPageImages,
   type PortfolioBookData, type PortfolioPage, type PortfolioTheme,
 } from '@/lib/portfolioFormats';
 import { EXPORT_LADDER, pickStep, type ExportStep } from '@/lib/portfolioMaker';
@@ -77,7 +77,7 @@ type Html2Canvas = (el: HTMLElement, opts: Record<string, unknown>) => Promise<H
  *    그대로 두면 쪽 하나를 그릴 때마다 그것까지 전부 복제한다. `ignoreElements` 로 body 의 다른 자식(앱 전체)을 건너뛴다 —
  *    쪽 HTML 은 인라인 스타일뿐이고 글꼴은 <head> 에서 오므로 앱 DOM 이 없어도 같은 그림이 나온다.
  */
-async function rasterize(pages: PortfolioPage[], theme: PortfolioTheme, html2canvas: Html2Canvas, onProgress?: (done: number, total: number) => void): Promise<string[]> {
+async function rasterize(pages: PortfolioPage[], theme: PortfolioTheme, html2canvas: Html2Canvas, onProgress?: (done: number, total: number) => void): Promise<{ jpegs: string[]; links: PageLink[][] }> {
   const { w, h } = theme.page;
   const scale = baseScale(theme);
   const host = document.createElement('div');
@@ -86,10 +86,13 @@ async function rasterize(pages: PortfolioPage[], theme: PortfolioTheme, html2can
   // 글꼴이 늦게 붙으면 폴백 글꼴로 구워진다 — 표지 큰 글씨에서 바로 티가 난다
   try { await document.fonts?.ready; } catch { /* 지원 안 하는 브라우저는 그대로 */ }
   const out: string[] = [];
+  const links: PageLink[][] = [];
   try {
     for (let i = 0; i < pages.length; i++) {
       host.innerHTML = pages[i]!.html;
+      await waitPageFonts(host);
       await waitPageImages(host);
+      links.push(pageLinks(host, theme));
       const canvas = await html2canvas(host, {
         scale, useCORS: true, backgroundColor: theme.bg, width: w, height: h, logging: false,
         ignoreElements: (el: Element) => el.parentElement === document.body && el !== host,
@@ -102,7 +105,20 @@ async function rasterize(pages: PortfolioPage[], theme: PortfolioTheme, html2can
   } finally {
     host.remove();
   }
-  return out;
+  return { jpegs: out, links };
+}
+
+/** 쪽 위의 눌리는 자리(mm) — 쪽이 그림 한 장이라 글자에 링크가 없다. 이메일·인스타그램·홈페이지·QR 자리에 링크 칸을 얹는다 */
+export interface PageLink { x: number; y: number; w: number; h: number; url: string }
+export function pageLinks(host: HTMLElement, theme: Pick<PortfolioTheme, 'page'>): PageLink[] {
+  const o = host.getBoundingClientRect();
+  const k = theme.page.mmW / theme.page.w;
+  return Array.from(host.querySelectorAll<HTMLElement>('[data-href]')).flatMap((el) => {
+    const url = el.getAttribute('data-href') ?? '';
+    if (!/^(https?:|mailto:)/i.test(url)) return [];
+    return Array.from(el.getClientRects()).filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: (r.left - o.left) * k, y: (r.top - o.top) * k, w: r.width * k, h: r.height * k, url }));
+  });
 }
 
 const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
@@ -152,7 +168,7 @@ export async function exportPortfolioPdf(
   const pages = buildPortfolioPages(data, base, { forPdf: true, design });
   const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
 
-  const first = await rasterize(pages, theme, html2canvas as unknown as Html2Canvas, (d, t) => on?.('render', d, t));
+  const { jpegs: first, links } = await rasterize(pages, theme, html2canvas as unknown as Html2Canvas, (d, t) => on?.('render', d, t));
   let jpegs = first;
   let step = 0;
   if (sumBytes(first) > budget) {
@@ -174,6 +190,7 @@ export async function exportPortfolioPdf(
     list.forEach((j, i) => {
       if (i > 0) pdf.addPage();
       pdf.addImage(j, 'JPEG', 0, 0, pw, ph);
+      for (const l of links[i] ?? []) pdf.link(l.x, l.y, l.w, l.h, { url: l.url });
     });
     return pdf.output('blob') as Blob;
   };

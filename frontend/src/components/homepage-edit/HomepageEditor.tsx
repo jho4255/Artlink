@@ -8,7 +8,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { normalizeCareer, priceLabel, seriesNames } from '@/lib/artwork';
 import { computeCompleteness, type CompletenessItem } from '@/lib/completeness';
 import {
-  EDIT_SECTIONS, entryInfoImageId, previewTabFor, resolveEditEntry, sectionDone, uncaptionedCount,
+  EDIT_SECTIONS, editReturn, entryInfoImageId, previewTabFor, resolveEditEntry, sectionDone, uncaptionedCount,
   type EditEntry, type EditField, type EditFocus, type EditSectionId,
 } from '@/lib/homepageEdit';
 import {
@@ -86,6 +86,8 @@ export default function HomepageEditor() {
   /** 들어오며 열 작품 정보 창 — false: 없음 · true: 정보 없는 첫 작품 · 숫자: 그 작품(ArtLook 의 [크기 입력하기]) */
   const pendingInfo = useRef<boolean | number>(false);
   const [entrySeq, setEntrySeq] = useState(0);
+  /** 포트폴리오 만들기에서 글을 고치러 왔다(`from=portfolio`) — 저장·취소·나가기가 홈페이지가 아니라 그 화면으로 돌아간다 */
+  const back = editReturn(location.search);
 
   // ── 폼(글·꾸미기·주소) — 아래 [저장] 한 번에 함께 저장된다 ──
   const [biography, setBiography] = useState('');
@@ -275,6 +277,7 @@ export default function HomepageEditor() {
         저장하면 **홈페이지로 돌아간다**(규칙 31) — 방금 고치던 묶음의 탭으로. 약력을 고쳤는데 [작품] 탭이 뜨면 저장이 안 된 것처럼 보인다.
         거기서 다시 [수정] 을 누르면 같은 묶음으로 돌아온다(`editSectionForTab`).
       */
+      if (back) { navigate(back.href, { state: back.state }); return; }
       if (!user) return;
       const home = artistPath({ id: user.id, handle: nextHandle });
       const tab = previewTabFor(section);
@@ -501,7 +504,7 @@ export default function HomepageEditor() {
                 </button>
               </>
             ) : (
-              <button type="button" onClick={() => navigate(home)} className={btnSecondary}>내 홈페이지 보기</button>
+              <button type="button" onClick={() => (back ? navigate(back.href, { state: back.state }) : navigate(home))} className={btnSecondary}>{back ? '포트폴리오로 돌아가기' : '내 홈페이지 보기'}</button>
             )}
           </div>
         </div>
@@ -517,7 +520,7 @@ export default function HomepageEditor() {
         details={['고친 글·꾸미기 설정은 저장되지 않습니다.', '올린 사진과 작품 정보는 이미 저장되어 있어요.']}
         confirmText="저장하지 않고 나가기"
         cancelText="계속 편집"
-        onConfirm={() => { setLeaveOpen(false); navigate(home); }}
+        onConfirm={() => { setLeaveOpen(false); if (back) navigate(back.href, { state: back.state }); else navigate(home); }}
         onCancel={() => setLeaveOpen(false)}
       />
     </div>

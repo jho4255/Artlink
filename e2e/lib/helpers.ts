@@ -287,6 +287,8 @@ export const makerBar = (page: Page) => page.locator('[data-maker-bar]');
 export const previewPage = (page: Page, index: number) => page.locator(`[data-book-preview] [data-page-index="${index}"]`);
 /** 미리보기에서 그 성격의 쪽 — cover · works · cv · contact … */
 export const previewPageOfKind = (page: Page, kind: string) => page.locator(`[data-book-preview] [data-page-kind="${kind}"]`);
+/** 미리보기에서 연락처가 실린 쪽 — 약력 쪽(또는 작품 목록 쪽) 아래에 앉는다. 둘 다 없으면 연락처만 있는 쪽(2026-11-30) */
+export const previewContactPage = (page: Page) => page.locator('[data-book-preview] [data-page-contact]');
 /**
  * 꾸미기의 묶음 탭.
  * ⚠️ 탭 이름으로만 집지 말 것 — 공개 홈페이지·편집 화면에도 '표지'·'작품' 같은 탭이 있다. tablist 이름('꾸미기')으로 좁힌다.

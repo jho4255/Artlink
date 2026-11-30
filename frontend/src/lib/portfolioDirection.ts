@@ -7,8 +7,14 @@
  * "어느 조합이 좋은가"를 스스로 풀어야 했고, 대부분은 기본값 그대로 뽑았다.
  *
  * 방향은 그 조합을 **의도를 가진 한 덩어리**로 묶은 것이다. 하나를 고르면
- * 색·글꼴·판형·표지·작품 배치가 서로 어울리는 값으로 함께 정해진다.
+ * 색·글꼴·표지·**속지의 배치**가 서로 어울리는 값으로 함께 정해진다.
  * 세부 조절은 그대로 남아 있다(§고급) — 없애는 게 아니라 **먼저 좋은 답을 준다**.
+ *
+ * ## 속지도 방향마다 다르다 (2026-11-30)
+ * 예전엔 여섯 방향의 속지가 모두 같았다(표지·색·글꼴만 달랐다). 지금은 `design.direction` 이 배치의 레시피를 고른다(`portfolioRecipes.ts`).
+ * 표지도 다섯은 그 방향의 것을 새로 짰다(`portfolioFormats.ts DESIGN_COVERS`) — '에디토리얼'·'다크 룩북' 의 예전 표지는 세로 용지에서 그림이 지면의 10분의 1쯤이었다.
+ *
+ * ⚠️ 방향이 정하지 않는 것 — **용지**(맨 위에서 따로) · **작품 설명 싣기**([작품] 탭) · 이름·연락처. 카드를 누를 때마다 바뀌면 안 되는 것들이다.
  *
  * ⚠️ 색 조합은 전부 **WCAG 대비 실측으로 걸렀다**(글자·강조 모두 배경 대비 ≥4.5:1).
  *    예: 아이보리+골드는 4.22 라 탈락했고 플럼(7.3)으로 바꿨다. 어두운 배경에서
@@ -37,41 +43,41 @@ export const DESIGN_DIRECTIONS: DesignDirection[] = [
   {
     key: 'gallery',
     name: '갤러리 도록',
-    note: '작품 한 점씩 크게, 캡션은 정중하게. 전시 도록의 문법',
+    note: '한 점씩, 여백 넉넉히. 전시 도록의 문법',
     design: {
       bg: 'ivory', ink: 'charcoal', accent: 'plum', font: 'noto',
       page: 'a4-portrait', coverLayout: 'matted', worksLayout: 'hero',
-      desc: 'full', worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
+      worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
   {
     key: 'minimal',
     name: '미니멀',
-    note: '흰 여백과 얇은 선. 작품 외에는 최소한만',
+    note: '한 점씩 작게 두고 비운다. 작품 외에는 최소한만',
     design: {
       bg: 'white', ink: 'black', accent: 'mono', font: 'gowun',
-      page: 'a4-portrait', coverLayout: 'ruleFrame', worksLayout: 'hero',
-      desc: 'none', worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
+      page: 'a4-portrait', coverLayout: 'quiet', worksLayout: 'hero',
+      worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
   {
     key: 'editorial',
     name: '에디토리얼',
-    note: '큰 이름과 비대칭 구성. 글과 작품이 함께 읽힌다',
+    note: '큰 이름, 그림 옆의 글. 글과 작품이 함께 읽힌다',
     design: {
       bg: 'white', ink: 'charcoal', accent: 'red', font: 'myeongjo',
-      page: 'a4-portrait', coverLayout: 'side', worksLayout: 'feature',
-      desc: 'full', worksCaption: 'left', proseAlign: 'left', worksProseAlign: 'left',
+      page: 'a4-portrait', coverLayout: 'headline', worksLayout: 'feature',
+      worksCaption: 'left', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
   {
     key: 'artwork',
     name: '작품 우선',
-    note: '지면을 작품이 최대한 차지한다. 글은 뒤로',
+    note: '작품을 지면 끝까지 — 자르지 않고 폭에 꽉',
     design: {
       bg: 'white', ink: 'black', accent: 'mono', font: 'gothic',
-      page: 'a4-landscape', coverLayout: 'fullTint', worksLayout: 'full',
-      desc: 'none', worksCaption: 'minimal', proseAlign: 'left', worksProseAlign: 'left',
+      page: 'a4-landscape', coverLayout: 'bleed', worksLayout: 'full',
+      worksCaption: 'left', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
   {
@@ -80,18 +86,18 @@ export const DESIGN_DIRECTIONS: DesignDirection[] = [
     note: '어두운 지면 위에서 색이 살아난다. 화면으로 보여줄 때',
     design: {
       bg: 'ink', ink: 'white', accent: 'orange', font: 'plex',
-      page: 'a4-landscape', coverLayout: 'split', worksLayout: 'hero',
-      desc: 'full', worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
+      page: 'a4-landscape', coverLayout: 'lookbook', worksLayout: 'hero',
+      worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
   {
     key: 'collection',
     name: '모아보기',
-    note: '여러 점을 정연하게. 작품이 많을 때 한눈에',
+    note: '네 점·여섯 점씩 정연하게. 작품이 많을 때 한눈에',
     design: {
       bg: 'white', ink: 'charcoal', accent: 'mono', font: 'plex',
-      page: 'a4-portrait', coverLayout: 'grid2x2', worksLayout: 'grid',
-      desc: 'none', worksCaption: 'below', proseAlign: 'left', worksProseAlign: 'left',
+      page: 'a4-portrait', coverLayout: 'collage', worksLayout: 'grid',
+      worksCaption: 'left', proseAlign: 'left', worksProseAlign: 'left',
     },
   },
 ];
@@ -124,18 +130,19 @@ export function recommendDirections(c: PortfolioCharacter): Recommendation[] {
   const rows: { key: DirectionKey; score: number; why: string }[] = [
     {
       key: 'gallery',
-      // 캡션이 채워져 있을수록 도록이 도록다워진다(적을 게 있어야 캡션 자리가 산다)
-      score: 50 + (c.captioned >= 0.5 ? 22 : 0) + (portraitHeavy ? 10 : 0) + (few ? 8 : 0) - (many ? 10 : 0),
+      // 캡션이 채워져 있을수록 도록이 도록다워진다(적을 게 있어야 캡션 자리가 산다).
+      // 작품 정보가 없는 책도 여기서 시작한다(+8) — 여백 안에 한 점씩이 사진의 상태(액자·벽이 함께 찍힌 사진)를 가장 덜 탄다
+      score: 50 + (c.captioned >= 0.5 ? 22 : c.captioned < 0.4 && !many ? 8 : 0) + (portraitHeavy ? 10 : 0) + (few ? 8 : 0) - (many ? 10 : 0),
       why: c.captioned >= 0.5
         ? `작품 정보를 ${Math.round(c.captioned * 100)}% 채우셨어요. 캡션이 살아나는 구성입니다`
         : '한 점씩 크게 보여주는 가장 무난한 구성입니다',
     },
     {
       key: 'minimal',
-      score: 48 + (c.captioned < 0.4 ? 18 : 0) + (few ? 12 : 0) + (!c.hasStatement ? 6 : 0),
-      why: c.captioned < 0.4
-        ? '작품 정보가 아직 적어요. 글을 줄이고 작품만 남기는 구성입니다'
-        : '군더더기 없이 작품과 여백만으로 정리합니다',
+      // ⚠️ 작품 정보가 없다고 올리지 말 것(예전 +18). 미니멀의 속지는 이제 **작품을 작게** 두므로(`portfolioRecipes.ts`), 캡션도 없는 책에서는
+      //    빈 쪽에 작은 그림만 뜬다 — 처음 디자인이 추천 첫째라 실서버 작가 75명 중 47명이 그 모습으로 시작할 뻔했다(2026-11-30 실물 확인).
+      score: 44 + (c.captioned >= 0.5 ? 6 : 0) + (few ? 8 : 0) + (!c.hasStatement ? 4 : 0),
+      why: '군더더기 없이 작품과 여백만으로 정리합니다',
     },
     {
       key: 'editorial',

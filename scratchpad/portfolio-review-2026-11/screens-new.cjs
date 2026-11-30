@@ -1,0 +1,21 @@
+/** 새 화면 — 지어낸 작가 데이터로(응답만 바꿔 끼운다, DB 를 건드리지 않는다). node screens-new.cjs [pc|iphone|tablet|lg] */
+const fs = require('fs'), path = require('path'); const { chromium, devices } = require(path.resolve(__dirname, '../../e2e/node_modules/playwright'));
+const BASE = 'http://localhost:5183', API = 'http://localhost:4001/api'; const OUT = path.join(__dirname, 'assets/new-screen'); fs.mkdirSync(OUT, { recursive: true });
+(async () => {
+  const { book } = await import('./mock-data.mjs'); const r = await fetch(`${API}/auth/dev-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'intro-sample@artlink.test' }) }); const acc = await r.json(); acc.user = { ...acc.user, ...book.user, nickname: '윤서진' };
+  const pf = { id: 1, userId: acc.user.id, images: book.images, statement: book.statement, biography: book.biography, career: book.career, seriesInfo: book.seriesInfo, tagline: null, designConfig: null, versions: [], portfolioFileUrl: null, showPrice: false };
+  const b = await chromium.launch();
+  const list = [['pc', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }], ['xl', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }], ['lg', { viewport: { width: 1100, height: 800 }, deviceScaleFactor: 1 }], ['tablet', { viewport: { width: 820, height: 1180 }, deviceScaleFactor: 1 }], ['iphone', devices['iPhone 13']], ['se', { ...devices['iPhone SE'] }]].filter(x => !process.argv[2] || process.argv[2].split(',').includes(x[0]));
+  for (const [name, o] of list) {
+    const { defaultBrowserType, ...opts } = o; const ctx = await b.newContext({ ...opts, storageState: { cookies: [], origins: [{ origin: BASE, localStorage: [{ name: 'artlink-auth', value: JSON.stringify({ state: { token: acc.token, user: acc.user, isAuthenticated: true }, version: 0 }) }, { name: 'artlink-homepage-nudge-snooze', value: JSON.stringify({ [String(acc.user.id)]: 8.64e15 }) }] }] } });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load/.test(m.text())) errs.push(m.text().slice(0, 200)); });
+    await p.route('**/api/visits', q => q.fulfill({ status: 200, body: '{}' })); await p.route('**/api/portfolio', q => q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pf) })); await p.route('**/api/portfolio/design', q => q.fulfill({ status: 200, contentType: 'application/json', body: '{}' })); await p.route('**/api/auth/me', q => q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: { ...acc.user, phone: '010-0000-0000', instagramUrl: 'https://instagram.com/seojin.paints' } }) }));
+    await p.route('**/__mock/**', q => { const u = q.request().url(); const f = path.join(__dirname, 'assets/art', (u.includes('/t800/') || u.includes('/t240/') ? 't800-' : '') + u.split('/').pop()); q.fulfill({ body: fs.readFileSync(fs.existsSync(f) ? f : path.join(__dirname, 'assets/art', u.split('/').pop())), contentType: 'image/jpeg' }); });
+    await p.goto(`${BASE}/mypage?tab=portfolio`); await p.waitForSelector('[data-book-preview]'); await p.waitForTimeout(2500); await p.screenshot({ path: `${OUT}/${name}-0.png` });
+    const wide = opts.viewport.width >= 1024;
+    if (wide) { for (const t of ['작품', '약력', '이름·연락처', '표지']) { await p.getByRole('tab', { name: new RegExp('^' + t) }).click(); await p.waitForTimeout(1300); await p.screenshot({ path: `${OUT}/${name}-${t}.png` }); } }
+    else { await p.getByRole('button', { name: '한눈에' }).click(); await p.waitForTimeout(900); await p.screenshot({ path: `${OUT}/${name}-overview.png` }); await p.locator('[data-page-overview] button').nth(4).click(); await p.waitForTimeout(1200); await p.screenshot({ path: `${OUT}/${name}-page5.png` }); }
+    const meta = p.getByRole('button', { name: /쪽 작품 정보$/ }); const n = await meta.count(); if (n) { await meta.nth(Math.min(2, n - 1)).click(); await p.waitForTimeout(800); await p.screenshot({ path: `${OUT}/${name}-meta.png` }); await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
+    const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); console.log(name, 'meta buttons', n, 'overflow-x', over, 'errors', errs.slice(0, 4)); await ctx.close();
+  } await b.close();
+})();

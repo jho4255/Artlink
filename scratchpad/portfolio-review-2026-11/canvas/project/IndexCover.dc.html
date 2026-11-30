@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>작품 목록과 표지</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1840px; height: 880px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px">
+<section style="display: flex; flex-direction: column; gap: 18px">
+<h2 style="margin: 0; font-size: 24px; font-weight: 700">작품 목록</h2>
+<div style="display: flex; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 12px"><span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #8b8d90; color: #111111; padding: 4px 12px">지금</span><img src="/_blob/8d224600e6c60b02b0dc96232230be98" alt="지금 작품 목록 — 제목과 쪽번호만" style="width: 410px; height: 580px; display: block"></div>
+<div style="display: flex; flex-direction: column; gap: 12px"><span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #17181a; color: #ffffff; padding: 4px 12px">개선</span><img src="/_blob/3db20376641cec5c45c6ff10f124de9f" alt="개선 작품 목록 — 재료와 크기까지 든 표" style="width: 410px; height: 580px; display: block"></div>
+</div>
+<p style="margin: 0; font-size: 18px; line-height: 1.65">지금은 작은 그림에 제목·쪽번호뿐이라 앞쪽과 겹치는 쪽이다. 재료·크기(가격을 켰으면 가격)까지 실어 심사자가 한 장으로 훑는 목록으로. 번호는 실린 순서대로, 작품 정보가 없는 책에는 만들지 않는다.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 18px">
+<h2 style="margin: 0; font-size: 24px; font-weight: 700">표지 — 세로 작품 · 첫 작품과 겹침</h2>
+<div style="display: flex; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 12px"><span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #8b8d90; color: #111111; padding: 4px 12px">지금</span><img src="/_blob/1b39e320dc4d2041044242e82a43b470" alt="지금 세로 작품 표지 — 그림과 이름의 왼쪽이 어긋난다" style="width: 410px; height: 580px; display: block"></div>
+<div style="display: flex; flex-direction: column; gap: 12px"><span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #17181a; color: #ffffff; padding: 4px 12px">개선</span><img src="/_blob/63d1ae8b4847162620ee646bd002c8dd" alt="개선 표지 — 그림과 이름이 같은 왼쪽 선" style="width: 410px; height: 580px; display: block"></div>
+</div>
+<p style="margin: 0; font-size: 18px; line-height: 1.65">그림은 가운데, 이름은 왼쪽이라 축이 둘이다 — 왼쪽 선 하나로 맞춘다. 작가노트가 없어 표지 다음이 바로 첫 작품인 52권은 같은 그림이 두 번 이어진다 — 표지에는 홈페이지 대표작을, 정하지 않았으면 다른 작품을 싣는다.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":880}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

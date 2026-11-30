@@ -7,7 +7,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   CUSTOMIZE_TABS, customizeTabForPage, pageIndexForTab, statusLine, printedInfo, isDefaultSelection, nextSelectionName,
-  directionMatches, previewScale, previewMaxWidth, EXPORT_LADDER, stepFactor, pickStep, formatMB, inAppBrowserName,
+  isCurrentDirection, isMakerSaved, initialDesign, printableAvatar, pageWorks,
+  previewScale, previewMaxWidth, EXPORT_LADDER, stepFactor, pickStep, formatMB, inAppBrowserName,
   TAB_KEYS, resetTab, applyDirection, PAPER_OPTIONS, cvItems,
 } from '../lib/portfolioMaker';
 import { DESIGN_DIRECTIONS } from '../lib/portfolioDirection';
@@ -48,17 +49,23 @@ describe('꾸미기 묶음 — 무엇을 고치는가로 나눈 다섯', () => {
     expect(pages[w]!.kind).toBe('works');
     expect(pages.slice(0, w).every((p) => p.kind !== 'works')).toBe(true);   // 첫 작품 쪽
     const c = pageIndexForTab(pages, 'info')!;
-    expect(pages[c]!.kind).toBe('contact');
+    expect(pages[c]!.contact).toBe(true);      // 연락처가 실린 쪽(약력 쪽 아래)
     expect(c).toBe(pages.length - 1);
+    // 약력이 없으면 연락처 쪽으로
+    const noCv = buildPortfolioPages({ ...book, biography: null, career: null }, themeById('archive'), { design: { worksIndex: false } });
+    expect(noCv[pageIndexForTab(noCv, 'info')!]!.kind).toBe('contact');
+    // 작품 목록 쪽 아래에 앉았으면 그 쪽으로
+    const onIndex = buildPortfolioPages({ ...book, biography: null, career: null }, themeById('archive'));
+    expect(onIndex[pageIndexForTab(onIndex, 'info')!]!).toMatchObject({ kind: 'index', contact: true });
   });
 
   it('색·글꼴은 모든 쪽이 바뀌므로 보던 자리에 둔다', () => {
     expect(pageIndexForTab(pagesOf(), 'style')).toBeNull();
   });
 
-  it('연락처를 전부 꺼서 마지막 장이 없으면 [이름·연락처] 는 이름이 찍히는 표지로 간다', () => {
+  it('연락처를 전부 껐으면 [이름·연락처] 는 이름이 찍히는 표지로 간다', () => {
     const pages = buildPortfolioPages(book, themeById('archive'), { design: { contact: { email: false, phone: false, instagram: false, web: false } } });
-    expect(pages.some((p) => p.kind === 'contact')).toBe(false);
+    expect(pages.some((p) => p.kind === 'contact' || p.contact)).toBe(false);
     expect(pageIndexForTab(pages, 'info')).toBe(0);
   });
 
@@ -119,10 +126,10 @@ describe('이렇게 실립니다 — 저장하기 전에 이름·연락처를 �
     expect(i.printedText).toBe('이메일 · 홈페이지 주소·QR');
   });
 
-  it('★ 화면이 말한 것과 마지막 장에 찍힌 것이 같다 (같은 출처)', () => {
+  it('★ 화면이 말한 것과 책에 찍힌 연락처가 같다 (같은 출처)', () => {
     for (const contact of [{}, { phone: false }, { email: false, web: false }, { instagram: false }]) {
       const design = normalizePdfDesign({ contact });
-      const last = buildPortfolioPages(book, themeById('archive'), { design }).find((p) => p.kind === 'contact')!;
+      const last = buildPortfolioPages(book, themeById('archive'), { design }).find((p) => p.contact)!;
       for (const c of printedInfo(book, design).contacts) {
         expect(last.html.includes(c.value), `${JSON.stringify(contact)} ${c.key}`).toBe(c.printed);
       }
@@ -147,32 +154,95 @@ describe('구성(작품 고르기)', () => {
   });
 });
 
-describe('디자인 줄의 ✓ — 지금 모양이 그 방향 그대로일 때만', () => {
+describe('디자인 줄 — 지금 디자인이 늘 표시된다(2026-11-30)', () => {
   const gallery = DESIGN_DIRECTIONS.find((d) => d.key === 'gallery')!;
-  const picked = normalizePdfDesign({ ...gallery.design, direction: gallery.key, auto: true });
+  const picked = applyDirection(normalizePdfDesign(null), gallery);
+  const marked = (d: ReturnType<typeof normalizePdfDesign>) => DESIGN_DIRECTIONS.filter((x) => isCurrentDirection(d, x.key)).map((x) => x.key);
 
-  it('방향을 고른 직후에는 그 방향만 ✓', () => {
-    expect(DESIGN_DIRECTIONS.filter((d) => directionMatches(picked, d)).map((d) => d.key)).toEqual(['gallery']);
+  it('고른 디자인 하나만 표시된다', () => {
+    expect(marked(picked)).toEqual(['gallery']);
   });
 
-  it('★ 고른 뒤 표지·색을 직접 바꾸면 ✓ 가 사라진다 (카드와 화면이 다른 모양이 되지 않게)', () => {
-    expect(directionMatches({ ...picked, coverLayout: 'grid2x2' }, gallery)).toBe(false);
-    expect(directionMatches({ ...picked, bg: 'white' }, gallery)).toBe(false);
-    expect(directionMatches({ ...picked, direction: 'gallery', font: 'gothic' }, gallery)).toBe(false);
+  it('★ 고른 뒤 표지·색·배치를 바꿔도 남는다 — 예전엔 하나만 바꿔도 여섯 중 아무것도 고르지 않은 화면이 됐다', () => {
+    expect(marked({ ...picked, coverLayout: 'grid2x2' })).toEqual(['gallery']);
+    expect(marked({ ...picked, bg: 'white', font: 'gothic' })).toEqual(['gallery']);
+    expect(marked({ ...picked, auto: false, worksLayout: 'grid' })).toEqual(['gallery']);
+    expect(marked({ ...picked, nameSource: 'nickname' })).toEqual(['gallery']);
   });
 
-  it('작품 배치를 한 가지로 고정하면 ✓ 가 아니다 · 자동 배치에서는 worksLayout 을 보지 않는다', () => {
-    expect(directionMatches({ ...picked, auto: false }, gallery)).toBe(false);
-    expect(directionMatches({ ...picked, worksLayout: 'grid' }, gallery)).toBe(true);
+  it('디자인을 고르지 않은 옛 책은 아무것도 표시하지 않는다(속지도 여섯 중 어느 것도 아니다)', () => {
+    expect(marked(normalizePdfDesign({ coverLayout: 'matted', worksLayout: 'duo' }))).toEqual([]);
+  });
+});
+
+describe('처음 디자인 — 추천 첫째(2026-11-30 사용자 결정), 이미 고른 작가는 그대로', () => {
+  const first = DESIGN_DIRECTIONS.find((d) => d.key === 'editorial')!;
+
+  it('★ 저장한 적이 없으면 추천 첫째의 표지·색·글꼴·배치로 시작한다', () => {
+    for (const raw of [null, undefined, {}]) {
+      const d = initialDesign(raw, first);
+      expect(d.direction).toBe('editorial');
+      expect(d.coverLayout).toBe(first.design.coverLayout);
+      expect([d.bg, d.ink, d.accent, d.font]).toEqual([first.design.bg, first.design.ink, first.design.accent, first.design.font]);
+      expect(d.auto).toBe(true);
+      expect(d.page).toBe('a4-portrait');
+      expect(d.desc).toBe('full');           // 설명은 쓴 작가에게 처음부터
+    }
   });
 
-  it('아무것도 고르지 않은 기본 모양은 어느 방향과도 같지 않다', () => {
-    const def = normalizePdfDesign(null);
-    expect(DESIGN_DIRECTIONS.some((d) => directionMatches(def, d))).toBe(false);
+  it('★★ 한 번이라도 저장한 작가는 저장한 그대로 — 색·글꼴·표지·배치를 하나도 건드리지 않는다', () => {
+    const saved = { bg: 'ivory', ink: 'brown', accent: 'gold', font: 'gowun', page: 'a4-landscape', coverLayout: 'grid2x2', worksLayout: 'duo', auto: false, desc: 'none', direction: null };
+    expect(initialDesign(saved, first)).toEqual(normalizePdfDesign(saved));
+    expect(initialDesign({ direction: 'dark', coverLayout: 'lookbook' }, first).direction).toBe('dark');
+    // 옛 모양의 저장값도
+    for (const raw of [{ palette: 'dark' }, { density: 4 }, { worksLayout: 'grid' }, { page: 'wide' }]) expect(initialDesign(raw, first)).toEqual(normalizePdfDesign(raw));
   });
 
-  it('이름·연락처는 방향과 무관하다 — 바꿔도 ✓ 는 남는다', () => {
-    expect(directionMatches({ ...picked, nameSource: 'nickname', contact: { email: true, phone: false, instagram: true, web: true } }, gallery)).toBe(true);
+  it('홈페이지 편집만 한 작가(색·글꼴·대표작)는 그 색·글꼴을 지키고 나머지는 추천으로', () => {
+    const web = { bg: 'ivory', ink: 'brown', accent: 'plum', font: 'gowun', webTheme: true, heroImageId: 7 };
+    expect(isMakerSaved(web)).toBe(false);
+    const d = initialDesign(web, first);
+    expect([d.bg, d.ink, d.accent, d.font]).toEqual(['ivory', 'brown', 'plum', 'gowun']);
+    expect(d.coverLayout).toBe(first.design.coverLayout);
+    expect(d.direction).toBe('editorial');
+  });
+
+  it('추천이 없으면 기본값', () => {
+    expect(initialDesign(null, undefined)).toEqual(normalizePdfDesign(null));
+  });
+});
+
+describe('프로필 사진 — 우리 저장소의 사진만 실을 수 있다', () => {
+  const works = [{ url: 'https://img.artlink.cc/portfolio/a.jpg' }];
+  it('★ 카카오 사진은 실을 수 없다 — 파일을 만들 때 받아 올 수 없어 빈 칸으로 저장됐다(작가 49명 중 21명)', () => {
+    expect(printableAvatar('http://k.kakaocdn.net/dn/abc/img_640x640.jpg', works, 'https://artlink.cc')).toBe('');
+    expect(printableAvatar('https://img1.kakaocdn.net/thumb/x.jpg', works, 'https://artlink.cc')).toBe('');
+  });
+  it('직접 올린 사진은 싣는다 — 우리 도메인 · 작품과 같은 저장소 · 사이트 안 주소', () => {
+    expect(printableAvatar('https://img.artlink.cc/avatar/me.jpg', works)).toBe('https://img.artlink.cc/avatar/me.jpg');
+    expect(printableAvatar('/uploads/me.jpg', [])).toBe('/uploads/me.jpg');
+    expect(printableAvatar('https://pub-1.r2.dev/me.jpg', [{ url: 'https://pub-1.r2.dev/w.jpg' }])).toBe('https://pub-1.r2.dev/me.jpg');
+    expect(printableAvatar('http://localhost:5173/uploads/me.jpg', [], 'http://localhost:5173')).toBe('http://localhost:5173/uploads/me.jpg');
+  });
+  it('빈 값·이상한 값·바깥 주소(//)는 싣지 않는다', () => {
+    for (const v of [null, undefined, '', '   ', '//evil.example/x.jpg', 'javascript:alert(1)', 'data:image/png;base64,xx']) expect(printableAvatar(v, works, 'https://artlink.cc'), String(v)).toBe('');
+  });
+});
+
+describe('쪽에서 바로 고치기', () => {
+  it('그 쪽에 실린 작품을 실린 순서대로 — 지워진 작품·다른 구성의 작품은 빠진다', () => {
+    const works = [img(1), img(2), img(3)];
+    expect(pageWorks({ workIds: [3, 1] }, works).map((w) => w.id)).toEqual([3, 1]);
+    expect(pageWorks({ workIds: [9, 2] }, works).map((w) => w.id)).toEqual([2]);
+    expect(pageWorks({}, works)).toEqual([]);
+  });
+
+  it('★ 책의 모든 작품은 어느 한 쪽의 [작품 정보] 에서 고칠 수 있다 — 시리즈 여는 쪽의 작품도', () => {
+    const d: PortfolioBookData = { ...book, images: book.images.map((w, i) => ({ ...w, series: i < 4 ? '산' : null })), seriesInfo: [{ name: '산', note: '산을 바라본 기록' }] };
+    for (const design of [{}, { auto: false, worksLayout: 'grid' }, { auto: true, direction: 'collection' }]) {
+      const pages = buildPortfolioPages(d, themeById('archive'), { design });
+      expect(pages.flatMap((p) => pageWorks(p, d.images)).map((w) => w.id).sort(), JSON.stringify(design)).toEqual(d.images.map((w) => w.id).sort());
+    }
   });
 });
 
@@ -292,6 +362,20 @@ describe('탭마다 따로 · 용지는 따로', () => {
     expect(cv.worksLayout).toBe('grid');
   });
 
+  it('★ 디자인을 고른 책의 [처음 상태로] 는 그 디자인의 값으로 — 기본값으로 떨어지면 카드와 다른 책이 된다', () => {
+    const gallery = DESIGN_DIRECTIONS.find((d) => d.key === 'gallery')!;
+    const mine = { ...applyDirection(normalizePdfDesign({ page: 'wide' }), gallery), coverLayout: 'split' as const, bg: 'ink', ink: 'white', font: 'plex' as const, auto: false, worksLayout: 'grid' as const };
+    expect(resetTab(mine, 'cover').coverLayout).toBe(gallery.design.coverLayout);
+    const style = resetTab(mine, 'style');
+    expect([style.bg, style.ink, style.accent, style.font]).toEqual([gallery.design.bg, gallery.design.ink, gallery.design.accent, gallery.design.font]);
+    const works = resetTab(mine, 'works');
+    expect([works.auto, works.worksCaption, works.worksProseAlign]).toEqual([true, gallery.design.worksCaption, gallery.design.worksProseAlign]);
+    for (const t of ['cover', 'works', 'cv', 'style', 'info'] as const) {
+      expect(resetTab(mine, t).page, t).toBe('wide');
+      expect(resetTab(mine, t).direction, t).toBe('gallery');
+    }
+  });
+
   it('★ 디자인 카드는 용지를 바꾸지 않는다 — 고른 세로 A4 가 말없이 가로로 바뀌던 것', () => {
     const lookbook = DESIGN_DIRECTIONS.find((d) => d.design.page === 'a4-landscape')!;
     const d = applyDirection(normalizePdfDesign({ page: 'a4-portrait' }), lookbook);
@@ -300,7 +384,10 @@ describe('탭마다 따로 · 용지는 따로', () => {
     expect(d.direction).toBe(lookbook.key);
     expect(d.auto).toBe(true);
     // 용지가 달라도 '그 디자인' 이라는 ✓ 는 맞다
-    expect(directionMatches(d, lookbook)).toBe(true);
+    expect(isCurrentDirection(d, lookbook.key)).toBe(true);
+    // 작품 설명 싣기도 카드가 바꾸지 않는다([작품] 탭에서 고른 값)
+    expect(applyDirection(normalizePdfDesign({ desc: 'none' }), lookbook).desc).toBe('none');
+    expect(applyDirection(normalizePdfDesign({ desc: 'full' }), lookbook).desc).toBe('full');
     // 이름·연락처는 디자인이 아니다
     const named = applyDirection(normalizePdfDesign({ nameSource: 'nickname', contact: { phone: false } }), lookbook);
     expect(named.nameSource).toBe('nickname');

@@ -22,7 +22,7 @@ import { downloadPortfolioPptx, type BookPhase, type PdfDesign, type PortfolioBo
  * 무엇으로 찍히는지는 저장한 파일을 열어 봐야 알았다.
  *
  * 지금은 누르기 전에 한 번 보여 준다:
- *  1. **이렇게 실립니다** — 쪽수 · 이름 · 마지막 장의 연락처. [고치기] 는 꾸미기의 [이름·연락처] 로.
+ *  1. **이렇게 실립니다** — 쪽수 · 이름 · 연락처. [고치기] 는 꾸미기의 [이름·연락처] 로.
  *  2. **내 홈페이지 [포트폴리오] 탭에도 올리기**(기본 꺼짐) — 켜면 내려받으면서 홈페이지에도 올라가고, 다음 지원서에 자동으로 붙는다.
  *     방문자 누구나 본다는 것(연락처 포함)을 그 자리에서 말한다.
  *  3. **[PDF 내려받기]** — 파일이 바로 내려받아진다(`lib/portfolioExport.ts`). 진행과 결과는 이 창 안에 보인다
@@ -209,7 +209,7 @@ export default function SaveDialog({
                     <dd className="min-w-0 break-all text-gray-900">{info.name}{info.canChooseName && <span className="text-gray-500"> ({design.nameSource === 'nickname' ? '닉네임' : '실명'})</span>}</dd>
                   </div>
                   <div className="flex gap-3">
-                    <dt className="w-16 shrink-0 text-gray-500">마지막 장</dt>
+                    <dt className="w-16 shrink-0 text-gray-500">연락처</dt>
                     <dd className="min-w-0 break-keep text-gray-900">{info.printedText || <span className="text-gray-500">연락처를 싣지 않습니다</span>}</dd>
                   </div>
                 </dl>
@@ -220,7 +220,7 @@ export default function SaveDialog({
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-gray-950">내 홈페이지 [포트폴리오] 탭에도 올리기</span>
                   <span className="mt-0.5 block break-keep text-xs leading-relaxed text-gray-500">
-                    방문자 누구나 볼 수 있고{info.printedText ? ', 마지막 장의 연락처도 함께 공개됩니다' : ''}. 다음 지원서에는 이 파일이 자동으로 붙어요.
+                    방문자 누구나 볼 수 있고{info.printedText ? ', 연락처도 함께 공개됩니다' : ''}. 다음 지원서에는 이 파일이 자동으로 붙어요.
                     {currentFileUrl && <span className="text-gray-700"> 지금 올려 둔 파일은 이 PDF 로 바뀝니다.</span>}
                   </span>
                 </span>

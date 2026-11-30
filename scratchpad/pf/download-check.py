@@ -9,6 +9,8 @@ from PIL import Image
 
 OUT = '/home/jho4255/ArtLink/scratchpad/pf/out-dl'
 summary = json.load(open(os.path.join(OUT, 'summary.json')))
+# 이름을 주면 그것만(나눠서 나란히 돌릴 때)
+if sys.argv[1:]: summary = [s for s in summary if s['name'] in sys.argv[1:]]
 fail = 0
 for s in summary:
     doc = fitz.open(os.path.join(OUT, f"{s['name']}.pdf"))
@@ -24,6 +26,7 @@ for s in summary:
         ref = np.asarray(Image.open(os.path.join(OUT, f"{s['name']}-ref-{i+1:02d}.png")).convert('L'), dtype=float)
         h, w = min(pdf.shape[0], ref.shape[0]), min(pdf.shape[1], ref.shape[1])
         pdf, ref = pdf[:h, :w], ref[:h, :w]
+        if np.median(ref) < 110: pdf, ref = 255 - pdf, 255 - ref   # 어두운 배경 — 뒤집어 '글자 = 어두운 쪽' 으로 센다
         # 쪽 전체 어긋남
         best = (1e9, 0, 0)
         for dy in range(-20, 21, 2):
@@ -42,7 +45,9 @@ for s in summary:
                 if y + dy < 0 or y + dy + 40 > h: continue
                 m = np.abs(pdf[y + dy:y + dy + 40] - ref[y:y + 40]).mean()
                 if bb is None or m < bb[0]: bb = (m, dy)
-            if bb: shifts.append(bb[1])
+            # 옮겼을 때 **확실히** 더 맞아야 밀린 것이다(밀린 글자 줄은 차이가 0.1~0.3배로 준다). 사진 끝자락에 걸린 띠는 옮겨도 조금밖에 안 준다
+            m0 = np.abs(pdf[y:y + 40] - ref[y:y + 40]).mean()
+            if bb: shifts.append(bb[1] if bb[0] < m0 * 0.6 else 0)
         worst_shift = max((abs(v) for v in shifts), default=0)
         # 칸마다 차이
         T = 64; tiles = []

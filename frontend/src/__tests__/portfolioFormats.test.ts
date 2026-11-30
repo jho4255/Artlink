@@ -6,10 +6,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  PORTFOLIO_THEMES, buildPortfolioPages, bookImageUrls, estimateParaH, splitCvColumns, splitParagraphs, themeById,
-  normalizePdfDesign, applyDesign, PAGE_DIMS, COVER_LAYOUTS, proseText,
-  portfolioName, portfolioFileName, contactRows, hasContactPage,
-  type PortfolioBookData,
+  PORTFOLIO_THEMES, buildPortfolioPages, buildCover, bookImageUrls, themeById,
+  normalizePdfDesign, applyDesign, PAGE_DIMS, COVER_LAYOUTS, DESIGN_COVERS, proseText, autoCoverWorks, coverOrder, coverSlots,
+  portfolioName, portfolioFileName, contactRows, hasContactPage, photoPlacement, splitCvLine, cvRows, worksIndexReady,
+  type PortfolioBookData, type PortfolioPage,
 } from '../lib/portfolioFormats';
 import { mixHex } from '../lib/portfolioColors';
 import type { PortfolioImage } from '../types';
@@ -33,24 +33,48 @@ const base: PortfolioBookData = {
 };
 
 const labels = (d: PortfolioBookData, themeId = 'gallery') => buildPortfolioPages(d, themeById(themeId)).map((p) => p.label);
+/** 태그를 벗긴 글자 */
+const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+/** 그 쪽에 놓인 작품들의 크기(px) — 그림을 싣는 칸은 모두 이 모양이다(`workHtml`) */
+const boxes = (html: string) => [...html.matchAll(/flex:0 0 auto;width:(\d+)px;height:(\d+)px;display:flex;align-items:center;justify-content:center"><img/g)]
+  .map((m) => ({ w: Number(m[1]), h: Number(m[2]) }));
 
 describe('페이지 구성', () => {
-  it('표지로 시작해서 연락처로 끝난다 (모든 포맷)', () => {
+  it('표지로 시작하고 마지막 쪽(약력) 아래에 연락처가 있다 (모든 포맷) — 연락처만 있는 빈 장을 만들지 않는다', () => {
     for (const t of PORTFOLIO_THEMES) {
-      const l = buildPortfolioPages(base, t).map((p) => p.label);
-      expect(l[0]).toBe('표지');
-      expect(l[l.length - 1]).toBe('연락처');
+      const l = buildPortfolioPages(base, t);
+      expect(l[0]!.label).toBe('표지');
+      const last = l[l.length - 1]!;
+      expect(last.kind).toBe('cv');
+      expect(last.contact).toBe(true);
+      expect(last.html).toContain('a@b.com');
+      expect(l.some((p) => p.kind === 'contact')).toBe(false);
     }
   });
 
-  it('순서: 표지 → 작가노트 → 시리즈 여는 장 → 작품 → CV → 연락처', () => {
-    // 자동 편집: '산 소개'가 대표작 1점을 함께 실으므로 남은 1점이 '산' 1쪽. 무시리즈 1점 → '작품' 1쪽.
-    expect(labels(base)).toEqual(['표지', '작가노트', '산 소개', '산', '작품', 'CV', '연락처']);
+  it('순서: 표지 → 작가노트 → 시리즈 여는 장 → 작품 → 약력(연락처)', () => {
+    // 알아서 배치: '산 소개'가 첫 작품을 함께 실으므로 남은 1점이 '산' 1쪽. 무시리즈 1점 → '작품' 1쪽.
+    expect(labels(base)).toEqual(['표지', '작가노트', '산 소개', '산', '작품', 'CV']);
   });
 
-  it('수동 편집이면 시리즈 소개는 예전처럼 글만 있는 장이다 (고른 배치를 건드리지 않는다)', () => {
+  it('손으로 고른 배치면 시리즈 소개는 첫 작품을 빼내지 않는다 (고른 배치를 건드리지 않는다)', () => {
     const l = buildPortfolioPages(base, themeById('archive'), { design: { worksLayout: 'hero' } }).map((p) => p.label);
-    expect(l).toEqual(['표지', '작가노트', '산 소개', '산', '산', '작품', 'CV', '연락처']);
+    expect(l).toEqual(['표지', '작가노트', '산 소개', '산', '산', '작품', 'CV']);
+  });
+
+  it('약력 쪽이 없으면(또는 작품 앞이면) 연락처를 따로 — 작품 목록 쪽에 자리가 있으면 거기에', () => {
+    const noCv: PortfolioBookData = { ...base, biography: null, career: null };
+    const own = buildPortfolioPages(noCv, themeById('archive'));
+    expect(own[own.length - 1]!.kind).toBe('contact');
+    const before = buildPortfolioPages(base, themeById('archive'), { design: { cvPosition: 'before' } });
+    expect(before[before.length - 1]!.kind).toBe('contact');
+    expect(before.find((p) => p.kind === 'cv')!.html).not.toContain('a@b.com');
+    // 목록이 있는 책 — 마지막 목록 쪽 아래
+    const listed: PortfolioBookData = { ...noCv, seriesInfo: [], images: Array.from({ length: 6 }, (_, i) => img({ id: i + 1, title: `작품 ${i + 1}`, medium: '캔버스에 유채' })) };
+    const l = buildPortfolioPages(listed, themeById('archive'));
+    expect(l[l.length - 1]!.kind).toBe('index');
+    expect(l[l.length - 1]!.contact).toBe(true);
+    expect(l[l.length - 1]!.html).toContain('a@b.com');
   });
 
   it('자동 편집의 시리즈 여는 장은 **대표작을 함께 싣는다** (글만 있는 빈 장을 만들지 않는다)', () => {
@@ -77,9 +101,9 @@ describe('페이지 구성', () => {
   });
 
   it('작품이 하나도 없어도 표지·연락처는 나온다 (빈 문서로 죽지 않는다)', () => {
-    const l = labels({ ...base, images: [] });
-    expect(l[0]).toBe('표지');
-    expect(l).toContain('연락처');
+    const l = buildPortfolioPages({ ...base, images: [] }, themeById('archive'));
+    expect(l[0]!.label).toBe('표지');
+    expect(l[l.length - 1]!.contact).toBe(true);
   });
 });
 
@@ -351,22 +375,66 @@ describe('CV 분할 (경력이 많은 작가)', () => {
     }
   });
 
-  it('splitCvColumns — 섹션이 이어지면 다음 단에 (계속) 표시', () => {
-    const sections = [{ key: 'group' as const, label: '단체전', en: 'GROUP', entries: many(40, '단체전') }];
-    const pages = splitCvColumns(sections, 400, 600, 2, 400);
-    const chunks = pages.flat().flat();
-    expect(chunks.length).toBeGreaterThan(1);
-    expect(chunks[0]!.cont).toBe(false);
-    expect(chunks[1]!.cont).toBe(true);
-    // 항목 총합이 보존된다
-    expect(chunks.reduce((n, c) => n + c.entries.length, 0)).toBe(40);
+  it('쪽을 넘긴 갈래는 다음 쪽에 (계속) 을 적는다 — 모든 줄이 실린다', () => {
+    const solo = Array.from({ length: 70 }, (_, i) => ({ year: '', content: `${2026 - i} 개인전 ${i + 1}` }));
+    const cv = buildPortfolioPages({ ...base, career: { artFair: [], solo, group: [] } }, themeById('archive')).filter((p) => p.kind === 'cv');
+    expect(cv.length).toBeGreaterThan(1);
+    expect(cv[0]!.html).not.toContain('(계속)');
+    expect(cv[1]!.html).toContain('(계속)');
+    const text = plain(cv.map((p) => p.html).join(''));
+    for (const n of [1, 35, 70]) expect(text, `${n}`).toContain(`개인전 ${n} `);
   });
 
-  it('splitCvColumns — 한 단에 다 들어가면 나누지 않는다', () => {
-    const sections = [{ key: 'solo' as const, label: '개인전', en: 'SOLO', entries: many(3, '개인전') }];
-    const pages = splitCvColumns(sections, 800, 600, 2, 800);
-    expect(pages).toHaveLength(1);
-    expect(pages[0]![0]).toHaveLength(1);
+  it('★ 연도만 있는 끝이 거의 빈 쪽을 만들지 않는다 — 마지막 쪽이 아래에 연락처를 두고도 고르게 찬다', () => {
+    for (const n of [18, 24, 30, 44, 60]) {
+      const solo = Array.from({ length: n }, (_, i) => ({ year: `${2026 - i}`, content: `개인전 《전시 제목 ${i}》 어느 갤러리, 서울` }));
+      const cv = buildPortfolioPages({ ...base, career: { artFair: [], solo, group: [] } }, themeById('archive')).filter((p) => p.kind === 'cv');
+      const rows = cv.map((p) => (p.html.match(/개인전 《/g) ?? []).length);
+      expect(rows.reduce((x, y) => x + y, 0), `${n}`).toBe(n);
+      if (cv.length > 1) expect(Math.min(...rows), `${n}줄 → ${rows.join('+')}`).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe('약력 한 줄 — 앞의 날짜를 떼어 세로줄로', () => {
+  // 실서버 1,495줄의 꼴. 글자는 바꾸지 않는다 — 떼어 놓고, 날짜 뒤의 이음표와 줄머리 기호만 뺀다.
+  const cases: [string, string[], string][] = [
+    ['2024 개인전 《여름》, 어느 갤러리', ['2024'], '개인전 《여름》, 어느 갤러리'],
+    ['2026.04 단체전', ['2026.04'], '단체전'],
+    ['2025. 아트페어', ['2025'], '아트페어'],
+    ['2025 — 초대전', ['2025'], '초대전'],
+    ['- 2019 신진작가상', ['2019'], '신진작가상'],
+    ['2018년 6월 20일 ~ 28일 개인전', ['2018년 6월 20일', '–28일'], '개인전'],
+    ['2020-2023 대학원 수료', ['2020–2023'], '대학원 수료'],
+    ['2021~현재 작업실 운영', ['2021–현재'], '작업실 운영'],
+    ['(2024) 기획전', ['2024'], '기획전'],
+    ['19년 졸업', ['19년'], '졸업'],
+    ['5인전 《다섯》', [], '5인전 《다섯》'],
+    ['홍익대학교 회화과 졸업', [], '홍익대학교 회화과 졸업'],
+    ['2024 5인전', ['2024'], '5인전'],
+    ['2023 3회 공모전 입선', ['2023'], '3회 공모전 입선'],
+  ];
+  it.each(cases)('%s', (raw, date, text) => {
+    const r = splitCvLine(raw);
+    expect(r.date.join('|')).toBe(date.join('|'));
+    expect(r.text).toBe(text);
+  });
+
+  it('연도만 적은 줄은 다음 줄의 연도가 된다 · 연도 칸이 먼저다 · 빈 줄과 없음은 뺀다', () => {
+    const rows = cvRows([
+      { year: '', content: '2024' }, { year: '', content: '개인전 《여름》' }, { year: '2023', content: '단체전' },
+      { year: '', content: '없음' }, { year: '', content: '' },
+    ]);
+    expect(rows).toEqual([{ date: ['2024'], text: '개인전 《여름》' }, { date: ['2023'], text: '단체전' }]);
+  });
+
+  it('★ 책에 찍힌 글자는 작가가 쓴 글자 그대로다 (연도와 내용이 세로줄 둘로 갈릴 뿐)', () => {
+    const lines = ['2024 개인전 《여름》, 어느 갤러리', '2026.04 단체전', '홍익대학교 회화과 졸업'];
+    const html = buildPortfolioPages({ ...base, career: { artFair: [], group: [], solo: lines.map((content) => ({ year: '', content })) } }, themeById('archive')).find((p) => p.kind === 'cv')!.html;
+    const t = plain(html);
+    for (const x of ['2024', '개인전 《여름》, 어느 갤러리', '2026.04', '단체전', '홍익대학교 회화과 졸업']) expect(t, x).toContain(x);
+    // 연도 칸은 줄바꿈 없는 고정 폭
+    expect(html).toMatch(/flex:0 0 \d+px;color:#[0-9a-f]{6};white-space:nowrap;font-variant-numeric:tabular-nums">2024</i);
   });
 });
 
@@ -435,18 +503,17 @@ describe('긴 글 분할 (작가노트 · 시리즈 소개 · 작품 이야기)'
     for (const n of [1, 4, 8]) expect(html, `문단 ${n}`).toContain(`문단 ${n}.`);
   });
 
-  it('splitParagraphs — 한 문단이 페이지보다 커도 줄 단위로 쪼개 담는다', () => {
-    const huge = '가'.repeat(4000);
-    const out = splitParagraphs([huge], 300, 300, 17, 35, 900, 20);
-    expect(out.length).toBeGreaterThan(1);
-    expect(out.flat().join('').replace(/\s/g, '')).toHaveLength(4000);
-  });
-
-  it('estimateParaH — 줄바꿈과 글자수에 비례해서 커진다', () => {
-    const one = estimateParaH('가'.repeat(10), 17, 35, 900, 20);
-    const many = estimateParaH('가'.repeat(400), 17, 35, 900, 20);
-    expect(many).toBeGreaterThan(one);
-    expect(estimateParaH('가\n나\n다', 17, 35, 900, 20)).toBeGreaterThan(one);
+  it('★ 쪽 끝까지 채운 뒤 **문장 끝에서** 넘긴다 — 쪽을 반쯤 채우고 문장 중간에서 끊던 것(2026-11-30 실측 42~64%)', () => {
+    const sentence = (i: number) => `${i + 1}번째 문장은 작업실에서 보낸 긴 하루와 창밖의 빛에 관한 이야기를 조용히 이어 간다.`;
+    const text = Array.from({ length: 90 }, (_, i) => sentence(i)).join(' ');
+    const ps = buildPortfolioPages({ ...base, statement: text }, themeById('archive')).filter((p) => p.part === 'statement');
+    expect(ps.length).toBeGreaterThan(1);
+    const texts = ps.map((p) => plain(p.html.slice(p.html.indexOf('<p '))).replace(/\s*\d+\s*$/, '').trim());
+    // 마지막 쪽이 아닌 쪽은 문장으로 끝난다
+    for (const t of texts.slice(0, -1)) expect(t.endsWith('이어 간다.'), t.slice(-30)).toBe(true);
+    // 유실 없이 이어진다
+    const all = texts.join(' ');
+    for (const n of [1, 45, 90]) expect(all, `${n}`).toContain(`${n}번째 문장은`);
   });
 });
 
@@ -483,55 +550,36 @@ describe('여백 넘침 회귀 방지', () => {
     }
   });
 
-  it('첫 장에 경력 칸이 안 남을 만큼 약력이 길면 약력을 자기 페이지로 뺀다 (가로 판형)', () => {
-    const long = Array.from({ length: 60 }, (_, i) => `${2000 + i}년 어느 전시에 참여하고 무엇을 배웠는지에 대한 긴 문장`).join('\n');
-    for (const t of PORTFOLIO_THEMES.filter((x) => x.page.w > x.page.h)) {
-      const pages = buildPortfolioPages(bioOnly(long), t);
-      expect(pages.some((p) => p.label.startsWith('약력')), `${t.name}: 약력 전용 페이지가 없다`).toBe(true);
+  it('긴 약력 글이 끝난 쪽에 이어서 경력이 온다 — 글만 있는 빈 쪽을 만들지 않는다 (용지마다)', () => {
+    const long = Array.from({ length: 48 }, (_, i) => `${2000 + i}년 어느 전시에 참여하고 무엇을 배웠는지에 대한 긴 문장`).join('\n');
+    const d: PortfolioBookData = { ...bioOnly(long), career: { artFair: [], group: [], solo: [{ year: '2025', content: '개인전 《마지막》' }] } };
+    for (const page of ['a4-portrait', 'a4-landscape', 'wide'] as const) {
+      const cv = buildPortfolioPages(d, themeById('archive'), { design: { page } }).filter((p) => p.kind === 'cv');
+      const last = cv[cv.length - 1]!;
+      expect(last.html, page).toContain('개인전 《마지막》');
+      expect(last.contact, page).toBe(true);
+      // 경력이 실린 쪽에 약력 글도 함께 있거나(이어서), 글이 쪽을 꽉 채워 경력만 다음 쪽으로 갔다
+      expect(cv.length, page).toBeLessThanOrEqual(4);
     }
   });
 
   it('약력이 짧으면 CV 첫 장에 같이 실린다 (쓸데없이 장을 늘리지 않는다)', () => {
     for (const t of PORTFOLIO_THEMES) {
       const pages = buildPortfolioPages(bioOnly('짧은 약력'), t);
-      expect(pages.some((p) => p.label.startsWith('약력')), `${t.name}`).toBe(false);
+      expect(pages.filter((p) => p.kind === 'cv'), `${t.name}`).toHaveLength(1);
       expect(pages.find((p) => p.label === 'CV')!.html).toContain('짧은 약력');
     }
   });
 
-  it('splitParagraphs — 빈 줄 없이 줄바꿈만 쓴 글도 줄 예산을 지킨다', () => {
-    // 글자 수로만 자르던 시절엔 이 모양에서 조각의 실제 줄 수가 예산을 넘겼다
-    const para = Array.from({ length: 40 }, (_, i) => `${i}번째 줄입니다`).join('\n');
-    const lineH = 30, cap = 10 * lineH + 20;          // 10줄 + gap
-    const pages = splitParagraphs([para], cap, cap, 15, lineH, 600, 20);
-    for (const chunk of pages) {
-      const lines = chunk.join('\n').split('\n').length;
-      expect(lines, `한 장에 ${lines}줄 — 예산 10줄 초과`).toBeLessThanOrEqual(10);
-    }
-    // 한 줄도 잃지 않는다
-    expect(pages.flat().join('\n').split('\n').filter((l) => l.trim()).length).toBe(40);
-  });
-
-  it('splitParagraphs — 줄바꿈이 많을수록 더 많은 장으로 나뉜다', () => {
-    const flat = '가'.repeat(400);
-    const broken = Array.from({ length: 40 }, () => '가'.repeat(10)).join('\n');  // 같은 글자 수, 줄바꿈만 다름
-    const args = [200, 200, 15, 30, 600, 20] as const;
-    expect(splitParagraphs([broken], ...args).length)
-      .toBeGreaterThan(splitParagraphs([flat], ...args).length);
-  });
-
-  it('캡션 줄 수가 많은 작품은 이미지 높이를 그만큼 양보한다 — 상수로 고정하면 포맷 D에서 잘렸다', () => {
-    const withCaption = { ...base, images: [
-      img({ id: 1, title: 'A', sizeText: '50×50 cm', medium: 'Oil on canvas', year: '2025' }),
-      img({ id: 2, title: 'B', sizeText: '50×50 cm', medium: 'Oil on canvas', year: '2025' }),
-    ] };
-    const bare = { ...base, images: [img({ id: 1, title: 'A' }), img({ id: 2, title: 'B' })] };
-    // 표지도 max-height 를 쓰므로 **작품 페이지만** 본다
-    const workImgH = (d: PortfolioBookData) => {
-      const pg = buildPortfolioPages(d, themeById('archive')).find((p) => p.label === '작품')!;
-      return Math.max(...[...pg.html.matchAll(/max-height:(\d+)px/g)].map((m) => Number(m[1])));
-    };
-    expect(workImgH(withCaption)).toBeLessThan(workImgH(bare));
+  it('캡션 줄 수가 많은 작품은 그림이 그만큼 양보한다 — 상수로 고정하면 잘렸다', () => {
+    // 세로로 긴 작품(0.55)이라 높이가 먼저 걸린다 — 캡션이 차지하는 만큼 그림이 낮아져야 한다
+    const tall = (extra: Partial<PortfolioImage>): PortfolioBookData => ({
+      user: { name: '김작가' }, images: [img({ id: 1, width: 1100, height: 2000, ...extra })],
+    });
+    const h = (d: PortfolioBookData) => boxes(buildPortfolioPages(d, themeById('archive')).find((p) => p.kind === 'works')!.html)[0]!.h;
+    const bare = h(tall({})), one = h(tall({ title: 'A' })), three = h(tall({ title: 'A', sizeText: '50×50 cm', medium: 'Oil on canvas', year: '2025' }));
+    expect(one).toBeLessThan(bare);
+    expect(three).toBeLessThan(one);
   });
 });
 
@@ -595,7 +643,8 @@ describe('색 (normalizePdfDesign / applyDesign)', () => {
   const DEFAULT_DESIGN = {
     bg: 'white', ink: 'black', accent: 'mono', font: 'myeongjo', page: 'a4-portrait',
     // 본문 정렬 기본값은 **양쪽맞춤**(2026-09-13) — 공개 홈페이지의 작가노트·약력과 맞춘다
-    worksLayout: 'hero', desc: 'none', worksCaption: 'below', proseAlign: 'justify',
+    // 작품 설명은 쓴 작가에게 처음부터 켠다 · 캡션은 작품의 왼쪽 끝에(2026-11-30 사용자 결정)
+    worksLayout: 'hero', desc: 'full', worksCaption: 'left', proseAlign: 'justify',
     coverLayout: 'bandTop', coverEyebrow: true, coverEyebrowText: null, coverYear: true, coverNameAccent: false,
     coverImageIds: [], coverImageScale: 1, coverTextScale: 1,
     // 캡션은 국내식(작품명, 연도 / 재료 / 크기) · 프로필 사진 · 작품 목록은 기본 켬
@@ -842,12 +891,10 @@ describe('캡션 — 제목이 없으면 제목 줄을 그리지 않는다', () 
   });
 
   it('캡션이 통째로 비면 작품이 지면을 더 쓴다 (자리를 예약하지 않는다)', () => {
-    const h = (d: PortfolioBookData) => {
-      const html = workPages(d, { worksLayout: 'hero' })[0]!.html;
-      return Number(/max-height:(\d+)px;object-fit/.exec(html)![1]);
-    };
-    const empty = h(bare(1));
-    const titled = h({ user: { name: '김작가' }, images: [img({ id: 1, title: '달빛', medium: 'Oil', sizeText: '50×50 cm', year: '2025' })] });
+    // 세로 작품이라 높이가 먼저 걸린다
+    const h = (d: PortfolioBookData) => boxes(workPages(d, { worksLayout: 'hero' })[0]!.html)[0]!.h;
+    const empty = h({ user: { name: '김작가' }, images: [img({ id: 1, width: 1100, height: 2000 })] });
+    const titled = h({ user: { name: '김작가' }, images: [img({ id: 1, width: 1100, height: 2000, title: '달빛', medium: 'Oil', sizeText: '50×50 cm', year: '2025' })] });
     expect(empty).toBeGreaterThan(titled);
   });
 });
@@ -970,7 +1017,7 @@ describe('그림 뒤에 연회색 판을 깔지 않는다', () => {
 describe('쪽번호', () => {
   it('표지엔 없고, 그다음 장부터 제 번호가 찍힌다', () => {
     const pages = buildPortfolioPages(many, themeById('archive'));
-    const folio = (html: string) => html.match(/letter-spacing:0\.18em[^>]*>(\d+)</)?.[1];
+    const folio = (html: string) => html.match(/text-align:center;font-size:12\.5px;line-height:15px[^>]*>(\d+)<\/div>/)?.[1];
     expect(folio(pages[0]!.html)).toBeUndefined();          // 표지는 1쪽으로 세되 찍지 않는다
     expect(folio(pages[1]!.html)).toBe('2');
     expect(folio(pages[pages.length - 1]!.html)).toBe(String(pages.length));
@@ -1056,18 +1103,21 @@ describe('가로 판형에서 세로 작품은 캡션을 옆에 둔다', () => {
   const portrait = (id: number) => img({ id, title: `작품 ${id}`, medium: '캔버스에 유채', sizeText: '116.8 × 90.9 cm', year: '2025' });
   const data: PortfolioBookData = { ...many, images: [portrait(1), portrait(2)], seriesInfo: [] };
 
+  /** 글이 그림 옆 칸에 있다(그림 바닥선에 맞춰) */
+  const SIDE = /gap:\d+px;align-items:center;justify-content:center"><div style="flex:0 0 auto;width:\d+px;height:\d+px[\s\S]*justify-content:flex-end/;
+
   it('가로 판형 + 세로 작품이면 캡션이 그림 옆 칸으로 간다', () => {
     const html = buildPortfolioPages(data, themeById('archive'), {
       design: normalizePdfDesign({ worksLayout: 'hero', page: 'a4-landscape' }),
     }).find((p) => p.kind === 'works')!.html;
-    expect(html).toMatch(/display:flex;align-items:center;gap:48px/);
+    expect(html).toMatch(SIDE);
   });
 
   it('세로 판형에서는 그대로 아래에 둔다 (폭에서 걸리므로 옆에 두면 그림이 좁아진다)', () => {
     const html = buildPortfolioPages(data, themeById('archive'), {
       design: normalizePdfDesign({ worksLayout: 'hero', page: 'a4-portrait' }),
     }).find((p) => p.kind === 'works')!.html;
-    expect(html).not.toMatch(/display:flex;align-items:center;gap:48px/);
+    expect(html).not.toMatch(SIDE);
   });
 });
 
@@ -1146,21 +1196,51 @@ describe('작품 설명 — 자르지 않는다', () => {
     }
   });
 
-  it('캡션이 가운데면 설명도 가운데 — 본문 정렬과 무관', () => {
-    for (const proseAlign of ['left', 'justify'] as const) {
-      const html = pages(one, { worksLayout: 'hero', page: 'a4-portrait', desc: 'full', proseAlign })
-        .find((p) => p.kind === 'works')!.html;
-      expect(html, proseAlign).toMatch(/margin-left:auto;margin-right:auto;/);
-      expect(html, proseAlign).toMatch(/text-align:center[^"]*"[^>]*>형태를/);
+  it('★ 설명은 늘 왼쪽 정렬 · 본문 크기(9pt 대) — 작은 회색 글씨를 가운데로 놓지 않는다(2026-11-30)', () => {
+    for (const worksCaption of ['below', 'left'] as const) for (const worksProseAlign of ['left', 'justify'] as const) {
+      const html = pages(one, { worksLayout: 'hero', page: 'a4-portrait', worksCaption, worksProseAlign }).find((p) => p.kind === 'works')!.html;
+      const p = html.match(/<p style="([^"]*)"[^>]*>형태를/)![1]!;
+      expect(p, `${worksCaption}/${worksProseAlign}`).toContain('text-align:left');
+      expect(Number(p.match(/font-size:([\d.]+)px/)![1])).toBeGreaterThanOrEqual(15);
+      expect(p).toContain('color:#1A1A1A');   // 글자색(회색이 아니다)
     }
   });
 
-  it('★ 옆 캡션(좁은 칸)에서는 양쪽맞춤을 쓰지 않는다 — 낱말 사이가 벌어진다', () => {
+  it('★ 옆 칸(좁다)에서도 양쪽맞춤을 쓰지 않는다 — 낱말 사이가 벌어진다', () => {
     const html = pages(img({ id: 1, title: 'Comma', medium: '순지에 채색', sizeText: '40.9 × 31.8 cm', year: '2026', description: long }),
-      { worksLayout: 'hero', page: 'a4-landscape', desc: 'full', proseAlign: 'justify' })
+      { worksLayout: 'hero', page: 'a4-landscape', desc: 'full', proseAlign: 'justify', worksProseAlign: 'justify' })
       .find((p) => p.kind === 'works')!.html;
-    expect(html).toMatch(/display:flex;align-items:center;gap:48px/);   // 옆 캡션 배치인지 먼저 확인
+    expect(html).toMatch(/justify-content:flex-end/);   // 옆 칸 배치인지 먼저 확인
     expect(html).not.toMatch(/text-align:justify[^"]*"[^>]*>작품 속/);
+  });
+
+  it('★★ 알아서 배치는 쓴 설명을 **하나도** 빠뜨리지 않는다 — 디자인 여섯 × 용지 셋 (예전엔 149점 중 47점만)', () => {
+    // 세로·가로·정사각을 섞고 시리즈와 소개까지 — 시리즈 여는 쪽·크게+작게·격자가 설명을 떨어뜨렸다
+    const shapes = [[1200, 1600], [1600, 1100], [1400, 1400], [2000, 900], [1100, 1900]] as const;
+    const works = Array.from({ length: 16 }, (_, i) => img({
+      id: i + 1, title: `작품 ${i + 1}`, medium: '캔버스에 유채', sizeText: '100 × 80 cm', year: '2025', width: shapes[i % 5]![0], height: shapes[i % 5]![1],
+      series: i < 6 ? '산' : i < 11 ? '물' : null,
+      description: i % 3 === 1 ? null : `설명${i + 1}번. ` + '물감이 마르는 동안 창밖의 빛이 천천히 옮겨 갔다. '.repeat(2 + (i % 4) * 2) + `끝${i + 1}번.`,
+    }));
+    const d: PortfolioBookData = { ...base, images: works, seriesInfo: [{ name: '산', note: '산을 오래 바라본 기록이다. '.repeat(4) }, { name: '물', note: '물의 시간.' }] };
+    for (const direction of [null, 'gallery', 'minimal', 'editorial', 'artwork', 'dark', 'collection']) {
+      for (const page of ['a4-portrait', 'a4-landscape', 'wide'] as const) {
+        const ps = buildPortfolioPages(d, themeById('archive'), { design: { auto: true, direction, page, desc: 'full', coverLayout: 'bandTop' } });
+        const t = plain(ps.map((p) => p.html).join(' '));
+        for (const w of works) {
+          if (!w.description) continue;
+          expect(t, `${direction}/${page} 설명${w.id} 앞`).toContain(`설명${w.id}번.`);
+          expect(t, `${direction}/${page} 설명${w.id} 끝`).toContain(`끝${w.id}번.`);
+        }
+        // 작품도 한 점씩 빠짐없이
+        expect(ps.flatMap((p) => p.workIds ?? []).sort((a, b) => a - b), `${direction}/${page}`).toEqual(works.map((w) => w.id));
+      }
+    }
+  });
+
+  it('설명 싣기를 끄면 하나도 싣지 않는다', () => {
+    const ps = pages(one, { auto: true, desc: 'none' });
+    expect(plain(ps.map((p) => p.html).join(' '))).not.toContain('형태를 설명하지 않는다');
   });
 });
 
@@ -1177,7 +1257,7 @@ describe('문서에 찍는 이름 — 실명이 기본', () => {
   const text = (design?: Record<string, unknown>) =>
     buildPortfolioPages(d, themeById('archive'), { design }).map((p) => p.html.replace(/<[^>]+>/g, ' ')).join(' ');
 
-  it('★ 기본은 실명 — 표지·머리말·CV·마지막 장 어디에도 닉네임이 찍히지 않는다', () => {
+  it('★ 기본은 실명 — 표지·머리말·약력·연락처 어디에도 닉네임이 찍히지 않는다', () => {
     const pages = buildPortfolioPages(d, themeById('archive'));
     for (const p of pages) expect(p.html, p.label).toContain('홍길동');
     // 닉네임은 마지막 장의 홈페이지 주소(@moonriver)로만 나온다 — 이름 자리에는 없다
@@ -1213,7 +1293,7 @@ describe('문서에 찍는 이름 — 실명이 기본', () => {
   });
 });
 
-describe('마지막 장의 연락처 — 항목마다 켜고 끈다', () => {
+describe('연락처 — 항목마다 켜고 끈다', () => {
   const d: PortfolioBookData = { ...base, homepageUrl: 'https://artlink.cc/@handle' };
   const last = (design?: Record<string, unknown>) => {
     const pages = buildPortfolioPages(d, themeById('archive'), { design });
@@ -1222,7 +1302,7 @@ describe('마지막 장의 연락처 — 항목마다 켜고 끈다', () => {
 
   it('기본은 전부 싣는다 (이메일·전화번호·인스타·홈페이지 + QR)', () => {
     const p = last();
-    expect(p.kind).toBe('contact');
+    expect(p.contact).toBe(true);
     expect(p.html).toContain('a@b.com');
     expect(p.html).toContain('010-0000-0000');
     expect(p.html).toContain('@handle');
@@ -1237,6 +1317,23 @@ describe('마지막 장의 연락처 — 항목마다 켜고 끈다', () => {
     expect(p.html).toContain('artlink.cc/@handle');
   });
 
+  it('★ QR 은 늘 밝은 바탕에 어두운 점 — 어두운 지면에서 뒤집힌 QR 은 못 읽는 앱이 있다', () => {
+    const qrOf = (design: object) => {
+      const html = last(design as Record<string, unknown>).html;
+      const fill = /<path d="[^"]+" fill="(#[0-9a-fA-F]{6})"\/><\/svg>/.exec(html)![1]!;
+      const box = /background:(#[0-9a-fA-F]{6})">\s*<svg/.exec(html)?.[1] ?? null;
+      return { fill, box };
+    };
+    const lum = (h: string) => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16);
+    const light = qrOf({ bg: 'white', ink: 'black' });
+    expect(light.box).toBeNull();
+    expect(lum(light.fill)).toBeLessThan(200);
+    const dark = qrOf({ bg: 'ink', ink: 'white' });
+    expect(dark.box, '어두운 지면에는 밝은 칸을 깐다').not.toBeNull();
+    expect(lum(dark.box!)).toBeGreaterThan(600);
+    expect(lum(dark.fill)).toBeLessThan(200);
+  });
+
   it('홈페이지 주소를 끄면 QR 도 함께 빠진다 (같은 것을 가리킨다)', () => {
     const p = last({ contact: { web: false } });
     expect(p.html).not.toContain('artlink.cc/@handle');
@@ -1244,16 +1341,29 @@ describe('마지막 장의 연락처 — 항목마다 켜고 끈다', () => {
     expect(p.html).toContain('a@b.com');
   });
 
-  it('★ 전부 끄고 프로필 사진도 없으면 마지막 장을 만들지 않는다 (이름만 뜬 빈 장 금지)', () => {
+  it('★ 전부 끄면 연락처를 싣지 않는다 (이름만 뜬 빈 장 금지) — 프로필 사진만으로 장을 만들지 않는다', () => {
     const off = { contact: { email: false, phone: false, instagram: false, web: false } };
-    const pages = buildPortfolioPages(d, themeById('archive'), { design: off });
-    expect(pages.some((p) => p.kind === 'contact')).toBe(false);
-    expect(pages[pages.length - 1]!.kind).toBe('cv');
-    expect(hasContactPage(d, normalizePdfDesign(off))).toBe(false);
-    // 프로필 사진이 있으면 그 장은 남는다(사진이 닫는 장을 채운다)
-    const withPhoto = { ...d, user: { ...d.user, avatar: 'https://x/me.jpg' } };
-    expect(hasContactPage(withPhoto, normalizePdfDesign(off))).toBe(true);
-    expect(hasContactPage(withPhoto, normalizePdfDesign({ ...off, artistPhoto: false }))).toBe(false);
+    for (const data of [d, { ...d, user: { ...d.user, avatar: '/uploads/me.jpg' } }, { ...d, biography: null, career: null }]) {
+      const pages = buildPortfolioPages(data, themeById('archive'), { design: off });
+      expect(pages.some((p) => p.kind === 'contact' || p.contact)).toBe(false);
+      expect(pages.map((p) => p.html).join('')).not.toContain('a@b.com');
+      expect(hasContactPage(data, normalizePdfDesign(off))).toBe(false);
+    }
+  });
+
+  it('★ 이메일·인스타그램·홈페이지는 눌리는 링크가 될 자리를 갖는다 — 미리보기에는 href 를 달지 않는다(쪽은 버튼 안이다)', () => {
+    const p = last();
+    for (const href of ['mailto:a@b.com', 'https://instagram.com/handle', 'https://artlink.cc/@handle']) expect(p.html, href).toContain(`data-href="${href}"`);
+    expect(p.html).not.toMatch(/<a [^>]*\shref=/);
+    expect(p.html).not.toContain('data-href="tel:');   // 전화번호는 글자로만
+  });
+
+  it('인스타 주소를 어떻게 적었든 링크는 하나 — 아이디만 적은 사람도', () => {
+    const href = (instagramUrl: string) => contactRows({ user: { name: '가', instagramUrl } }).find((r) => r.key === 'instagram')?.href;
+    expect(href('https://instagram.com/handle')).toBe('https://instagram.com/handle');
+    expect(href('@handle')).toBe('https://instagram.com/handle');
+    expect(href('instagram.com/handle')).toBe('https://instagram.com/handle');
+    expect(href('없음 (준비 중)')).toBeUndefined();
   });
 
   it('contactRows — 값이 있는 것만, 지면에 놓이는 순서대로 (화면의 체크 목록과 같은 출처)', () => {
@@ -1268,7 +1378,7 @@ describe('마지막 장의 연락처 — 항목마다 켜고 끈다', () => {
 // 제작 화면이 탭을 열 때마다 원본을 전부 받고 있었다(실측: 실제 작가 8점 5.7MB · 30점 23.5MB).
 // 미리보기는 작품 격자와 같은 800px 썸네일을 쓴다 — 다만 **배치는 PDF 와 한 글자도 달라선 안 된다**(미리보기 = 결과물이라는 약속).
 describe('미리보기는 썸네일로 그린다 — 배치는 PDF 와 같다', () => {
-  const srcOnly = (h: string) => h.replace(/ data-full="[^"]*"/g, '').replace(/ crossorigin="anonymous"/g, '')
+  const srcOnly = (h: string) => h.replace(/ data-full="[^"]*"/g, '').replace(/ srcset="[^"]*" sizes="[^"]*"/g, '').replace(/ crossorigin="anonymous"/g, '')
     .replace(/ loading="lazy" decoding="async"/g, '').replace(/src="[^"]*"/g, 'src=""');
   const designs: Record<string, unknown>[] = [{}, { auto: false, worksLayout: 'grid' }, { auto: false, worksLayout: 'label', desc: 'full' }, { coverLayout: 'grid2x2', page: 'a4-landscape' }];
 
@@ -1290,6 +1400,20 @@ describe('미리보기는 썸네일로 그린다 — 배치는 PDF 와 같다', 
     expect(html).toContain('src="https://x/t800/1.jpg"');
     expect(html).toContain('data-full="https://x/1.jpg"');
     expect(html).not.toMatch(/src="https:\/\/x\/\d+\.jpg"/);   // 원본을 직접 싣는 img 가 없다
+  });
+
+  it('★★ 썸네일도 **원본과 같은 크기**로 놓인다 — srcset·sizes 로 원본 폭을 알려 준다(예전: 800px 에서 멈춰 작품이 PDF 보다 작았다)', () => {
+    const d: PortfolioBookData = { ...base, images: [img({ id: 1, width: 1600, height: 2000 }), img({ id: 2, width: 600, height: 500 }), img({ id: 3 })] };
+    const html = buildPortfolioPages(d, themeById('archive'), { preview: true }).map((p) => p.html).join('');
+    // 긴 변 800 으로 줄인 썸네일의 폭 = 640, 놓일 폭 = 원본 1600
+    expect(html).toContain('src="https://x/t800/1.jpg" data-full="https://x/1.jpg" srcset="https://x/t800/1.jpg 640w" sizes="1600px"');
+    // 작은 원본은 키우지 않는다(썸네일도 600)
+    expect(html).toContain('srcset="https://x/t800/2.jpg 600w" sizes="600px"');
+    // 크기를 모르는 사진은 넉넉히
+    expect(html).toContain('srcset="https://x/t800/3.jpg 800w" sizes="2000px"');
+    // 화면(크게 보기)·PDF 에는 없다
+    expect(buildPortfolioPages(d, themeById('archive')).map((p) => p.html).join('')).not.toContain('srcset');
+    expect(buildPortfolioPages(d, themeById('archive'), { forPdf: true }).map((p) => p.html).join('')).not.toContain('srcset');
   });
 
   it('화면(크게 보기)·PDF 는 원본을 쓴다 — 썸네일을 늘리면 뭉개진다', () => {
@@ -1357,17 +1481,17 @@ describe('약력 탭 · 쪽마다 따로', () => {
     // 작품 목록이 가리키는 쪽 = 그 작품이 실제로 실린 쪽(1부터)
     const idx = before.find((p) => p.kind === 'index')!;
     const realPage = before.findIndex((p) => (p.workIds ?? []).includes(1)) + 1;
-    expect(idx.html).toContain(`p. ${realPage}<`);
-    expect(idx.html).not.toContain(`p. ${realPage - 1}<`);   // 약력 쪽을 앞에 넣기 전의 번호가 아니다
-    expect(before.length).toBe(after.length);
+    expect(idx.html).toContain(`>${realPage}쪽<`);
+    expect(idx.html).not.toContain(`>${realPage - 1}쪽<`);   // 약력 쪽을 앞에 넣기 전의 번호가 아니다
   });
 
   it('경력 단 수 — 자동은 용지를 따르고, 한 단·두 단은 고른 대로', () => {
-    const cols = (html: string) => (html.match(/<div style="flex:1;min-width:0">/g) ?? []).length;
-    expect(cols(cvHtml({ page: 'a4-portrait' }))).toBe(1);
-    expect(cols(cvHtml({ page: 'a4-landscape' }))).toBe(2);
-    expect(cols(cvHtml({ page: 'a4-portrait', cvColumns: 'two' }))).toBe(2);
-    expect(cols(cvHtml({ page: 'a4-landscape', cvColumns: 'one' }))).toBe(1);
+    // 두 단이면 갈래 이름이 줄의 머리(왼쪽 이름 · 오른쪽 영문)로, 한 단이면 왼쪽 이름 칸으로 온다
+    const two = (html: string) => /justify-content:space-between;align-items:baseline;gap:12px[^>]*><span[^>]*>개인전<\/span>/.test(html);
+    expect(two(cvHtml({ page: 'a4-portrait' }))).toBe(false);
+    expect(two(cvHtml({ page: 'a4-landscape' }))).toBe(true);
+    expect(two(cvHtml({ page: 'a4-portrait', cvColumns: 'two' }))).toBe(true);
+    expect(two(cvHtml({ page: 'a4-landscape', cvColumns: 'one' }))).toBe(false);
   });
 
   it('영문 머리말을 끄면 EDUCATION 같은 영문이 빠지고 한글 이름은 남는다', () => {
@@ -1392,14 +1516,34 @@ describe('약력 탭 · 쪽마다 따로', () => {
     expect(ps2.find((p) => p.part === 'statement')!.html).not.toContain('text-align:right');
   });
 
-  it('★ 프로필 사진은 쪽마다 따로 — 작가노트 쪽(artistPhoto)과 마지막 장(contactPhoto)', () => {
-    const photo = (html: string) => html.includes('background-image');
-    const a = build({ artistPhoto: false, contactPhoto: true });
-    expect(photo(a.find((p) => p.part === 'statement')!.html)).toBe(false);
-    expect(photo(a.find((p) => p.kind === 'contact')!.html)).toBe(true);
-    const b = build({ artistPhoto: true, contactPhoto: false });
-    expect(photo(b.find((p) => p.part === 'statement')!.html)).toBe(true);
-    expect(photo(b.find((p) => p.kind === 'contact')!.html)).toBe(false);
+  it('★ 프로필 사진은 책에 한 번만 — 작가노트가 먼저, 작가노트에 없으면 연락처(둘 다 켜 두어도)', () => {
+    const photos = (ps: PortfolioPage[]) => ps.map((p) => (p.html.includes('/uploads/me.jpg') ? (p.part ?? (p.contact ? 'contact' : p.kind)) : null)).filter(Boolean);
+    expect(photos(build({}))).toEqual(['statement']);
+    expect(photos(build({ artistPhoto: true, contactPhoto: true }))).toEqual(['statement']);
+    expect(photos(build({ artistPhoto: false, contactPhoto: true }))).toEqual(['contact']);
+    expect(photos(build({ artistPhoto: true, contactPhoto: false }))).toEqual(['statement']);
+    expect(photos(build({ artistPhoto: false, contactPhoto: false }))).toEqual([]);
+    // 작가노트가 없거나 싣지 않으면 연락처로
+    expect(photos(build({}, { ...withAvatar, statement: '' }))).toEqual(['contact']);
+    expect(photos(build({ cvShow: { statement: false } }))).toEqual(['contact']);
+    // 화면이 묻는 것과 같은 판정
+    expect(photoPlacement(withAvatar, normalizePdfDesign({}))).toEqual({ statement: true, contact: false });
+    expect(photoPlacement(withAvatar, normalizePdfDesign({ artistPhoto: false, contactPhoto: true }))).toEqual({ statement: false, contact: true });
+    expect(photoPlacement(base, normalizePdfDesign({}))).toEqual({ statement: false, contact: false });
+  });
+
+  it('★ 프로필 사진을 자르지 않는다 — 로고를 올린 작가는 글자가 잘렸다(3:4 로 채우던 것)', () => {
+    const onContact = { artistPhoto: false, contactPhoto: true };
+    const books: [Record<string, unknown>, PortfolioBookData][] = [
+      [{}, withAvatar], [onContact, withAvatar], [onContact, { ...withAvatar, biography: null, career: null }],   // 작가노트 · 약력 아래 · 연락처 쪽
+    ];
+    for (const [design, d] of books) {
+      const html = build(design, d).map((p) => p.html).join('');
+      const tag = html.match(/<img[^>]*\/uploads\/me\.jpg[^>]*>/)![0];
+      expect(tag).toContain('object-fit:contain');
+      expect(tag).not.toMatch(/object-fit:cover/);
+      expect(html).not.toContain('background-image');
+    }
   });
 
   it('옛 저장값은 하나였던 값을 둘 다 물려받는다 — 모양이 바뀌지 않게', () => {
@@ -1416,8 +1560,151 @@ describe('약력 탭 · 쪽마다 따로', () => {
     expect(Object.values(bad.cvShow).every(Boolean)).toBe(true);
   });
 
-  it('기본값으로는 예전과 같은 책이 나온다(쪽 구성·순서)', () => {
-    expect(labels(base)).toEqual(['표지', '작가노트', '산 소개', '산', '작품', 'CV', '연락처']);
+  it('기본값의 쪽 구성·순서', () => {
+    expect(labels(base)).toEqual(['표지', '작가노트', '산 소개', '산', '작품', 'CV']);
   });
 });
 
+
+/** 2026-11-30 — 디자인과 한 벌인 표지 다섯(고르는 15종과 따로) · 표지 사진을 자동으로 고르는 법 */
+describe('디자인의 표지', () => {
+  const shapes = [[1200, 1600], [1600, 1100], [1400, 1400], [2400, 1000], [900, 2000]] as const;
+  const d: PortfolioBookData = {
+    ...base,
+    images: Array.from({ length: 6 }, (_, i) => img({ id: i + 1, title: `작품 ${i + 1}`, year: String(2019 + i), width: shapes[i % 5]![0], height: shapes[i % 5]![1] })),
+  };
+  const cover = (key: string, data = d, extra: Record<string, unknown> = {}) => buildCover(data, { design: { coverLayout: key, ...extra } }).html;
+
+  it('고르는 15종은 그대로 — 디자인의 표지 다섯은 따로 센다', () => {
+    expect(COVER_LAYOUTS).toHaveLength(15);
+    expect(DESIGN_COVERS.map((c) => c.direction)).toEqual(['minimal', 'editorial', 'artwork', 'dark', 'collection']);
+    expect(COVER_LAYOUTS.some((c) => DESIGN_COVERS.some((x) => x.key === c.key))).toBe(false);
+    for (const c of DESIGN_COVERS) expect(normalizePdfDesign({ coverLayout: c.key }).coverLayout).toBe(c.key);   // 저장값이 살아남는다
+    expect([coverSlots('collage'), coverSlots('quiet'), coverSlots('serifCenter')]).toEqual([4, 1, 0]);
+  });
+
+  it('★ 어느 모양의 작품이 와도 자르지 않고, 그림이 지면 안이며, 비율 그대로다 — 용지 셋', () => {
+    for (const { key } of DESIGN_COVERS) for (const page of ['a4-portrait', 'a4-landscape', 'wide'] as const) for (let first = 0; first < 5; first++) {
+      const data = { ...d, images: [...d.images.slice(first), ...d.images.slice(0, first)] };
+      const html = cover(key, data, { page });
+      const { w, h } = PAGE_DIMS[page];
+      expect(html, key).toContain('김작가');
+      expect(html, key).not.toMatch(/object-fit\s*:\s*(cover|fill)/);
+      const bs = [...html.matchAll(/<div style="width:(\d+)px;height:(\d+)px;display:flex;align-items:center;justify-content:center"><img src="([^"]+)"/g)];
+      expect(bs.length, `${key}/${page}`).toBe(key === 'collage' ? 4 : 1);
+      for (const m of bs) {
+        const bw = Number(m[1]), bh = Number(m[2]);
+        expect(bw, `${key}/${page}/${first} 폭`).toBeLessThanOrEqual(w);
+        expect(bh, `${key}/${page}/${first} 높이`).toBeLessThanOrEqual(h);
+        const a = data.images.find((x) => x.url === m[3])!;
+        expect(bw / bh / (a.width! / a.height!), `${key}/${page}/${first} 비율`).toBeGreaterThan(0.97);
+        expect(bw / bh / (a.width! / a.height!), `${key}/${page}/${first} 비율`).toBeLessThan(1.03);
+      }
+    }
+  });
+
+  it('작품이 모자라면 다른 표지로 — 빈 격자·빈 표지가 되지 않는다', () => {
+    const two = { ...d, images: d.images.slice(0, 2) };
+    expect(cover('collage', two)).toContain('<img');
+    const none = { ...d, images: [] };
+    for (const { key } of DESIGN_COVERS) expect(cover(key, none), key).not.toContain('<img');
+  });
+
+  it('표지 글(머리말·연도)을 끄면 디자인의 표지에도 남지 않는다', () => {
+    const noYear = { ...d, year: '2031', images: d.images.map((w) => ({ ...w, year: null })) };
+    for (const { key } of DESIGN_COVERS) {
+      const html = cover(key, noYear, { coverEyebrow: false, coverYear: false });
+      expect(html, key).not.toContain('ARTWORK PORTFOLIO');
+      expect(html, key).not.toContain('2031');
+    }
+  });
+
+  it('★ 기본 표지(사진 위·이름 아래) — 그림과 이름의 왼쪽 끝이 같다(세로 작품에서 어긋나던 것)', () => {
+    const html = cover('bandTop', { ...d, images: [d.images[0]!] });
+    expect(html).toMatch(/top:\d+px;bottom:\d+px;display:flex;flex-direction:column/);
+    expect(html).not.toMatch(/justify-content:center[^"]*"><img/);
+  });
+});
+
+describe('표지 사진 — 자동으로 고르는 법', () => {
+  const works = [1, 2, 3, 4, 5, 6].map((id) => img({ id, title: `작품 ${id}` }));
+  const ids = (l: PortfolioImage[]) => l.map((w) => w.id);
+
+  it('홈페이지 대표작이 먼저, 없으면 첫 작품', () => {
+    expect(ids(coverOrder(works, 4, []))[0]).toBe(4);
+    expect(ids(coverOrder(works, null, []))[0]).toBe(1);
+    expect(ids(coverOrder(works, 99, []))[0]).toBe(1);   // 지운 작품
+    expect(coverOrder([], 1, [])).toEqual([]);
+  });
+
+  it('★ 바로 다음 쪽에 또 나올 그림이면 다른 작품 — 75권 중 52권은 표지를 넘기면 같은 그림이었다', () => {
+    expect(ids(coverOrder(works, null, [1]))[0]).toBe(2);
+    expect(ids(coverOrder(works, 4, [4, 5]))[0]).toBe(1);
+    expect(ids(coverOrder(works, 4, [1]))[0]).toBe(4);       // 대표작이 2쪽에 없으면 그대로
+    expect(ids(coverOrder([works[0]!], null, [1]))[0]).toBe(1);   // 한 점뿐이면 어쩔 수 없다
+    expect(ids(autoCoverWorks({ images: works, heroImageId: null }, 4, [1])).slice(0, 4)).toEqual([2, 3, 4, 5]);
+    expect(ids(autoCoverWorks({ images: works, heroImageId: null }, 4, [1, 2, 3])).slice(0, 4)).toEqual([1, 2, 3, 4]);   // 남는 게 모자라면 그대로
+  });
+
+  it('★ 실제 책 — 작가노트가 없어 2쪽이 작품이어도 표지와 2쪽의 그림이 다르다 · 직접 고른 사진은 그대로', () => {
+    const d: PortfolioBookData = { ...base, statement: null, seriesInfo: [], images: works };
+    const pages = buildPortfolioPages(d, themeById('archive'), { design: { coverLayout: 'bandTop' } });
+    const second = pages[1]!.workIds!;
+    expect(second).toEqual([1]);
+    expect(pages[0]!.html).not.toContain('https://x/1.jpg');
+    expect(pages[0]!.html).toContain('https://x/2.jpg');
+    const mine = buildPortfolioPages(d, themeById('archive'), { design: { coverLayout: 'bandTop', coverImageIds: [1] } });
+    expect(mine[0]!.html).toContain('https://x/1.jpg');
+    // [표지] 탭이 그리는 표지(한 쪽만)와 책의 표지가 같다
+    expect(buildCover(d, { design: { coverLayout: 'bandTop' }, next: second }).html).toBe(pages[0]!.html);
+  });
+
+  it('작가노트가 있으면(2쪽이 글이면) 첫 작품이 표지에 온다', () => {
+    const pages = buildPortfolioPages({ ...base, seriesInfo: [], images: works }, themeById('archive'), { design: { coverLayout: 'bandTop' } });
+    expect(pages[0]!.html).toContain('https://x/1.jpg');
+  });
+});
+
+describe('작품 목록 — 실린 순서대로, 적을 것이 있는 책에만', () => {
+  const full = (id: number, extra: Partial<PortfolioImage> = {}) => img({ id, title: `작품 ${id}`, medium: '캔버스에 유채', sizeText: '100 × 80 cm', year: '2025', ...extra });
+
+  it('★ 작품 정보가 절반은 되어야 만든다 — 번호와 쪽만 늘어선 표를 만들지 않는다(정보가 하나도 없는 23권에도 만들어졌다)', () => {
+    const bare = (n: number) => Array.from({ length: n }, (_, i) => img({ id: 100 + i }));
+    expect(worksIndexReady([...Array.from({ length: 3 }, (_, i) => full(i + 1)), ...bare(3)])).toBe(true);
+    expect(worksIndexReady([...Array.from({ length: 2 }, (_, i) => full(i + 1)), ...bare(4)])).toBe(false);
+    expect(worksIndexReady(Array.from({ length: 5 }, (_, i) => full(i + 1)))).toBe(false);   // 6점부터
+    const pages = (images: PortfolioImage[]) => buildPortfolioPages({ ...base, seriesInfo: [], images }, themeById('archive'));
+    expect(pages(bare(8)).some((p) => p.kind === 'index')).toBe(false);
+    expect(pages(Array.from({ length: 8 }, (_, i) => full(i + 1))).some((p) => p.kind === 'index')).toBe(true);
+    expect(buildPortfolioPages({ ...base, seriesInfo: [], images: Array.from({ length: 8 }, (_, i) => full(i + 1)) }, themeById('archive'), { design: { worksIndex: false } }).some((p) => p.kind === 'index')).toBe(false);
+  });
+
+  it('★★ 번호 = 실린 순서 · 쪽번호 = 실제 쪽 — 시리즈로 묶어 싣는데 홈페이지 순서로 번호를 매기던 것(43권 중 10권)', () => {
+    // 홈페이지 순서는 산·물·산·물… 이지만 책은 시리즈로 묶어 싣는다
+    const images = Array.from({ length: 10 }, (_, i) => full(i + 1, { series: i % 2 ? '물' : '산' }));
+    const pages = buildPortfolioPages({ ...base, images, seriesInfo: [{ name: '물', note: '물의 시간' }, { name: '산', note: '산의 기록' }] }, themeById('archive'));
+    const order = pages.flatMap((p) => p.workIds ?? []);
+    expect(order).toEqual([1, 3, 5, 7, 9, 2, 4, 6, 8, 10]);
+    const idx = pages.filter((p) => p.kind === 'index').map((p) => p.html).join('');
+    const rows = [...idx.matchAll(/flex:0 0 28px;[^>]*>(\d+)<\/div>[\s\S]*?작품 (\d+)[\s\S]*?white-space:nowrap">(\d+)쪽</g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])] as const);
+    expect(rows.map((r) => r[0])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(rows.map((r) => r[1])).toEqual(order);
+    for (const [, id, pg] of rows) expect(pages[pg - 1]!.workIds, `작품 ${id}`).toContain(id);
+  });
+
+  it('재료·크기까지 적는다 — 제목·쪽번호뿐이던 것', () => {
+    const pages = buildPortfolioPages({ ...base, seriesInfo: [], images: Array.from({ length: 8 }, (_, i) => full(i + 1)) }, themeById('archive'));
+    const t = plain(pages.find((p) => p.kind === 'index')!.html);
+    expect(t).toContain('캔버스에 유채');
+    expect(t).toContain('100 × 80 cm');
+  });
+
+  it('작품이 많으면(40점) 여러 쪽 — 한 점도 빠지지 않는다', () => {
+    const images = Array.from({ length: 40 }, (_, i) => full(i + 1));
+    for (const page of ['a4-portrait', 'a4-landscape', 'wide'] as const) {
+      const idx = buildPortfolioPages({ ...base, seriesInfo: [], images }, themeById('archive'), { design: { page, auto: true } }).filter((p) => p.kind === 'index');
+      const n = [...idx.map((p) => p.html).join('').matchAll(/flex:0 0 28px;[^>]*>(\d+)<\/div>/g)].map((m) => Number(m[1]));
+      expect(n, page).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+    }
+  });
+});

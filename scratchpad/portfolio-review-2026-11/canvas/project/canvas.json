@@ -1,0 +1,194 @@
+{
+"v": 3,
+"createdOnFiles": {
+"v": 1,
+"at": "2026-11-30T06:10:00Z"
+},
+"title": "포트폴리오 제작 리뷰와 개선 목업",
+"launch": {
+"view": "canvas",
+"page": "p1"
+},
+"pages": [
+{
+"id": "p1",
+"name": "1 리뷰"
+},
+{
+"id": "p2",
+"name": "2 결과물"
+},
+{
+"id": "p3",
+"name": "3 제작 화면"
+}
+],
+"boards": {
+"Main.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1480,
+"h": 1980,
+"title": "리뷰 요약",
+"page": "p1"
+},
+"Book.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1840,
+"h": 1640,
+"title": "한 권 — 지금 13쪽 / 개선 11쪽",
+"page": "p2"
+},
+"Preview.dc.html": {
+"x": 1960,
+"y": 0,
+"w": 1840,
+"h": 800,
+"title": "A1·A2 미리보기가 PDF와 다르다",
+"page": "p2"
+},
+"Feature.dc.html": {
+"x": 1960,
+"y": 920,
+"w": 1840,
+"h": 900,
+"title": "A3 크게+작게 쪽이 깨진다 · B5",
+"page": "p2"
+},
+"Single.dc.html": {
+"x": 0,
+"y": 1760,
+"w": 1840,
+"h": 800,
+"title": "B1 캡션을 작품에 붙인다",
+"page": "p2"
+},
+"Desc.dc.html": {
+"x": 0,
+"y": 2680,
+"w": 1840,
+"h": 760,
+"title": "A4·B6 작품 설명",
+"page": "p2"
+},
+"TextPages.dc.html": {
+"x": 1960,
+"y": 1940,
+"w": 1840,
+"h": 800,
+"title": "A6·B2·B3·B4 글 쪽 · 약력 · 연락처",
+"page": "p2"
+},
+"IndexCover.dc.html": {
+"x": 1960,
+"y": 2860,
+"w": 1840,
+"h": 880,
+"title": "A7·B7 작품 목록 · B8 표지",
+"page": "p2"
+},
+"Designs.dc.html": {
+"x": 0,
+"y": 3560,
+"w": 1840,
+"h": 1170,
+"title": "A5 디자인 여섯이 속지까지 다르게",
+"page": "p2"
+},
+"Landscape.dc.html": {
+"x": 1960,
+"y": 3860,
+"w": 1400,
+"h": 1120,
+"title": "B9 가로 용지",
+"page": "p2"
+},
+"ScreenNow.dc.html": {
+"x": 0,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "지금 — PC",
+"page": "p3"
+},
+"MakerPc.dc.html": {
+"x": 1520,
+"y": 0,
+"w": 1440,
+"h": 900,
+"title": "개선 — PC 첫 화면",
+"page": "p3"
+},
+"MakerWorks.dc.html": {
+"x": 1520,
+"y": 1020,
+"w": 1440,
+"h": 900,
+"title": "개선 — PC 작품 쪽을 볼 때",
+"page": "p3"
+},
+"MetaModal.dc.html": {
+"x": 3040,
+"y": 1020,
+"w": 560,
+"h": 760,
+"title": "쪽 위 [작품 정보]를 누르면",
+"page": "p3"
+},
+"CoverTab.dc.html": {
+"x": 3040,
+"y": 0,
+"w": 880,
+"h": 780,
+"title": "표지 탭 — 지금 / 개선",
+"page": "p3"
+},
+"PhoneNow.dc.html": {
+"x": 0,
+"y": 1020,
+"w": 390,
+"h": 664,
+"title": "지금 — 휴대폰",
+"page": "p3"
+},
+"PhoneNew.dc.html": {
+"x": 470,
+"y": 1020,
+"w": 390,
+"h": 664,
+"title": "개선 — 휴대폰",
+"page": "p3"
+},
+"PhoneAll.dc.html": {
+"x": 940,
+"y": 1020,
+"w": 390,
+"h": 664,
+"title": "개선 — [한눈에]를 누르면",
+"page": "p3"
+}
+},
+"order": [
+"Main.dc.html",
+"Book.dc.html",
+"Preview.dc.html",
+"Feature.dc.html",
+"Single.dc.html",
+"Desc.dc.html",
+"TextPages.dc.html",
+"IndexCover.dc.html",
+"Designs.dc.html",
+"Landscape.dc.html",
+"ScreenNow.dc.html",
+"MakerPc.dc.html",
+"MakerWorks.dc.html",
+"MetaModal.dc.html",
+"CoverTab.dc.html",
+"PhoneNow.dc.html",
+"PhoneNew.dc.html",
+"PhoneAll.dc.html"
+],
+"notes": {},
+"designSystems": []
+}

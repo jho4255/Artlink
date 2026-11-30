@@ -83,10 +83,13 @@ describe('PDF 캡션 — [작품] 탭 "작품 가격 싣기"', () => {
     }
   });
 
-  it('해외식 캡션이면 KRW 1,200,000 · 제목만(minimal) 이어도 가격은 실린다 · 여러 점(4점씩)은 한 줄로 이어 붙인다', () => {
+  it('해외식 캡션이면 KRW 1,200,000 · 제목만(minimal) 이어도 가격은 실린다 · 가로 용지의 여러 점은 한 줄로 이어 붙인다', () => {
+    const four = [...works, img({ id: 4, title: '네 번째', year: '2024', medium: 'Oil on canvas', sizeText: '30×30 cm' })];
     expect(worksHtml(works, { worksLayout: 'hero', showPrice: true, captionStyle: 'intl' })).toContain('KRW 1,200,000');
     expect(worksHtml(works, { worksLayout: 'duo', worksCaption: 'minimal', showPrice: true })).toContain('1,200,000원');
-    expect(worksHtml(works, { worksLayout: 'grid', showPrice: true })).toMatch(/Oil on canvas · 72\.7×60\.6 cm · 1,200,000원/);
+    // 세로 용지는 재료·크기·가격이 한 줄씩 — 작품이 커진 만큼 글줄을 나눠도 자리가 있다(2026-11-30)
+    expect(worksHtml(four, { worksLayout: 'grid', showPrice: true })).toContain('<div>Oil on canvas</div><div>72.7×60.6 cm</div><div>1,200,000원</div>');
+    expect(worksHtml(four, { worksLayout: 'grid', showPrice: true, page: 'a4-landscape' })).toMatch(/Oil on canvas · 72\.7×60\.6 cm · 1,200,000원/);
   });
 
   it('[작품] 탭에 묶여 있다 — 그 탭의 [처음 상태로] 가 가격 싣기도 끈다', () => {

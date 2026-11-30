@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Loader2 } from 'lucide-react';
-import { PRICE_MAX, composeSize, formatPrice, museumCaption, parsePriceInput, priceVisible, splitSize } from '@/lib/artwork';
+import { PRICE_MAX, artworkTitle, composeSize, formatPrice, museumCaption, parsePriceInput, priceVisible, splitSize } from '@/lib/artwork';
+import Thumb from '@/components/shared/Thumb';
 import type { ArtworkStatus, PortfolioImage } from '@/types';
 
 export interface ArtworkMetaDraft {
@@ -66,6 +67,12 @@ interface Props {
   onClose: () => void;
   /** 홈페이지에 작품 가격을 보이도록 켜 두었는가([꾸미기]) — 가격 칸 아래 안내와 캡션 미리보기가 이걸 따른다 */
   priceOnHomepage?: boolean;
+  /** 머리 오른쪽에 적는 말 — 포트폴리오 만들기의 "6쪽에 실린 2점" */
+  note?: string;
+  /** 같은 쪽에 실린 작품들(포트폴리오 만들기) — 둘 이상이면 창 안에서 오간다 */
+  siblings?: PortfolioImage[];
+  /** 다른 작품을 눌렀다. 고친 것이 있으면 `draft` 로 함께 온다(부모가 저장하고 갈아끼운다) — 오가다 쓴 것을 잃지 않게 */
+  onSwitch?: (id: number, draft: ArtworkMetaDraft | null) => void;
 }
 
 /** 전에 쓴 값 — 누르면 그 칸에 채워진다 */
@@ -109,7 +116,7 @@ function Suggest({ values, current, onPick }: { values: string[]; current: strin
  *    마지막 칸(가로)에서만 주 버튼인데, 그것도 마우스·키보드 화면에서만 — 휴대폰 숫자 자판의 [완료] 는 자판을 내리는 키다.
  *    Ctrl/⌘+Enter 는 어느 칸에서든 주 버튼.
  */
-export default function ArtworkMetaModal({ image, seriesOptions, suggestions, remaining = 0, hasNext = false, saving, justUploaded, onSave, onClose, priceOnHomepage = false }: Props) {
+export default function ArtworkMetaModal({ image, seriesOptions, suggestions, remaining = 0, hasNext = false, saving, justUploaded, onSave, onClose, priceOnHomepage = false, note, siblings, onSwitch }: Props) {
   const [d, setD] = useState<ArtworkMetaDraft>(() => toDraft(image));
   const parsed = useMemo(() => splitSize(d.sizeText), [d.sizeText]);
   const [h, setH] = useState(parsed.h);
@@ -181,6 +188,7 @@ export default function ArtworkMetaModal({ image, seriesOptions, suggestions, re
         className="bg-white w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="작품 정보"
       >
         <div className="shrink-0 border-b border-gray-100 px-5 py-3 flex items-center justify-between gap-3">
@@ -191,14 +199,36 @@ export default function ArtworkMetaModal({ image, seriesOptions, suggestions, re
             ) : null}
             {remaining > 0 && <p data-testid="meta-remaining" className="text-xs text-gray-500">이 작품 말고 정보 없는 작품 {remaining}점</p>}
           </div>
+          {note && <p className="ml-auto shrink-0 whitespace-nowrap text-[13px] text-gray-500">{note}</p>}
           <button type="button" onClick={requestClose} className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center text-gray-400 hover:text-gray-900" aria-label="닫기"><X size={18} /></button>
         </div>
+
+        {siblings && siblings.length > 1 && onSwitch && (
+          <div role="group" aria-label="이 쪽에 실린 작품" className="flex shrink-0 gap-2 overflow-x-auto border-b border-gray-100 px-5 py-3">
+            {siblings.map((w) => {
+              const on = w.id === image.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={saving || priceBad}
+                  onClick={() => { if (!on) onSwitch(w.id, dirty ? d : null); }}
+                  className={`flex h-14 max-w-[220px] shrink-0 items-center gap-2.5 rounded-lg border pl-1.5 pr-3 text-left text-sm disabled:opacity-60 ${on ? 'border-gray-900 font-semibold text-gray-950 ring-1 ring-gray-900' : 'border-gray-300 text-gray-600 hover:border-gray-500'}`}
+                >
+                  <Thumb src={w.url} alt="" className="h-11 w-11 shrink-0 object-contain" />
+                  <span className="min-w-0 truncate">{artworkTitle(w)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto p-5 space-y-4">
           <div className="flex gap-4 items-center">
             <img src={image.url} alt="" className="w-24 h-24 object-contain bg-gray-50 rounded-lg flex-none" />
             <div className="flex-1 min-w-0" data-testid="meta-caption-preview">
-              <p className="text-xs text-gray-400">홈페이지에 이렇게 나옵니다</p>
+              <p className="text-xs text-gray-400">{onSwitch ? '홈페이지에도 이렇게 나옵니다' : '홈페이지에 이렇게 나옵니다'}</p>
               {cap || priceShown ? (
                 <div className="mt-1 text-[13px] leading-snug text-gray-500 break-keep [overflow-wrap:anywhere]">
                   {cap?.head && <p className="text-sm font-medium text-gray-900">{cap.head}</p>}

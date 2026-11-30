@@ -5,9 +5,12 @@ import { cn } from '@/lib/utils';
 import { cvItems, printedInfo, type CvItem, type CvItemKey } from '@/lib/portfolioMaker';
 import { editHref } from '@/lib/homepageEdit';
 import {
-  COVER_LAYOUTS, FONT_PRESETS, PAGE_DIMS, WORKS_PER_PAGE, buildPortfolioPages, normalizePdfDesign, themeById,
-  type CoverGroup, type CvColumns, type CvPosition, type DescDepth, type PdfDesign, type PortfolioBookData, type ProseAlign, type WorksCaption, type WorksLayout,
+  COVER_LAYOUTS, DESIGN_COVERS, FONT_PRESETS, PAGE_DIMS, WORKS_PER_PAGE, autoCoverWorks, buildCover, buildPortfolioPages, coverSlots, normalizePdfDesign, photoPlacement,
+  themeById, worksIndexReady,
+  type CoverGroup, type CvColumns, type CvPosition, type DescDepth, type PdfDesign, type PortfolioBookData, type PortfolioPage, type ProseAlign, type WorksCaption,
+  type WorksLayout,
 } from '@/lib/portfolioFormats';
+import { directionByKey } from '@/lib/portfolioDirection';
 import {
   ACCENTS, BACKGROUNDS, TEXTS, bestAccentKey, bestTextKey, recommendedAccentKeys, recommendedTextKeys,
 } from '@/lib/portfolioColors';
@@ -21,7 +24,7 @@ import { PageMock } from './ScaledPage';
  *
  * ⚠️ **한 탭의 옵션은 그 쪽만 바꾼다**(2026-10-03 사용자 결정). 책 전체에 걸리는 것은 [색·글꼴] 과 [이름·연락처], 맨 위의 용지뿐이다.
  *    그래서 '글 정렬' 은 [작품](시리즈 소개·작품 설명) 과 [약력](작가노트·약력) 에 하나씩, '프로필 사진' 은 [약력](작가노트 쪽) 과
- *    [이름·연락처](마지막 장) 에 하나씩 있다. 용지는 탭이 아니라 화면 맨 위에서 고른다(가장 먼저 정할 것).
+ *    [이름·연락처](연락처) 에 하나씩 있다 — 다만 사진은 책에 한 번만 실린다(작가노트가 먼저). 용지는 탭이 아니라 화면 맨 위에서 고른다(가장 먼저 정할 것).
  *
  * 선택지는 **하나도 없애지 않았다** — 자리와 말을 바꿨다.
  *  - 예전 묶음 [작품 배치 · 표지 · 색·글꼴·판형 · 세부] 는 안쪽 스크롤 상자(PC 420px · 아이폰 SE 188px)에 접혀 있었고,
@@ -119,32 +122,39 @@ const GRAY = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20w
 const pageDims = (design: PdfDesign) => PAGE_DIMS[design.page] ?? PAGE_DIMS['a4-portrait'];
 
 // ── 표지 ──────────────────────────────────────────────────────────────────
-const COVER_GROUPS: CoverGroup[] = ['사진 없이', '대표작 1점', '여러 작품', '색 배경', '심플'];
-const slotCountOf = (layout: PdfDesign['coverLayout']) => COVER_LAYOUTS.find((c) => c.key === layout)?.minImages ?? 0;
+/** 고르는 차례 — 사진이 있는 것부터. 예전엔 '사진 없이' 셋이 맨 앞이라 지금 고른 표지가 아래로 내려야 나왔다 */
+const COVER_GROUPS: CoverGroup[] = ['대표작 1점', '여러 작품', '색 배경', '심플', '사진 없이'];
 
-export function CoverTab({ design, patch, works }: { design: PdfDesign; patch: Patch; works: PortfolioImage[] }) {
+/**
+ * 표지 고르기 (2026-11-30) — **모두 내 작품으로** 그린다(예전엔 회색 상자라 가로 그림인지 세로 그림인지에 따라 어떻게 될지 알 수 없었다).
+ * 맨 앞은 '지금 디자인의 표지'(디자인 카드와 한 벌인 것, 있는 디자인만), 그다음 15종.
+ */
+export function CoverTab({ design, patch, works, book, next }: {
+  design: PdfDesign; patch: Patch; works: PortfolioImage[]; book: PortfolioBookData;
+  /** 지금 책의 2쪽에 실린 작품 — 표지가 같은 그림을 피하는 데 쓴다(그림도 실제 표지와 같게) */
+  next?: readonly number[];
+}) {
   const dims = pageDims(design);
-  // 표지 15종 — 지금의 용지·색·글꼴로 실제 표지를 그려 축소한다(회색 자리표시 그림)
+  const nextIds = useMemo(() => next ?? [], [next]);
+  const own = DESIGN_COVERS.find((c) => c.direction === design.direction)?.key ?? DESIGN_COVERS.find((c) => c.key === design.coverLayout)?.key ?? null;
+  // 지금의 용지·색·글꼴·글·크기로 실제 표지를 그려 축소한다. 고른 사진(coverImageIds)은 그 표지에서만 — 다른 칸 수의 표지에 옮기면 빈 칸이 생긴다
   const mocks = useMemo(() => {
-    const md = {
-      user: { name: '작가 이름', nickname: null }, year: String(new Date().getFullYear()),
-      images: Array.from({ length: 4 }, (_, i) => ({ id: i + 1, url: GRAY, order: i, title: `작품 ${i + 1}` })),
-      seriesInfo: [],
-    } as unknown as PortfolioBookData;
-    return COVER_LAYOUTS.map((c) => ({
-      key: c.key as string, label: c.label, group: c.group,
-      html: buildPortfolioPages(md, themeById('archive'), { design: normalizePdfDesign({
-        coverLayout: c.key, page: design.page, font: design.font, bg: design.bg, ink: design.ink, accent: design.accent,
-        coverNameAccent: design.coverNameAccent, coverImageScale: design.coverImageScale, coverTextScale: design.coverTextScale,
-        coverEyebrow: design.coverEyebrow, coverYear: design.coverYear,
-      }) })[0]!.html,
-    }));
-  }, [design.page, design.font, design.bg, design.ink, design.accent, design.coverNameAccent, design.coverImageScale, design.coverTextScale, design.coverEyebrow, design.coverYear]);
+    const draw = (key: PdfDesign['coverLayout']) => buildCover(book, {
+      preview: true, next: nextIds,
+      design: { ...design, coverLayout: key, coverImageIds: coverSlots(key) === coverSlots(design.coverLayout) ? design.coverImageIds : [] },
+    }).html;
+    return {
+      own: own ? [{ key: own as string, label: '이 디자인의 표지', html: draw(own) }] : [],
+      list: COVER_LAYOUTS.map((c) => ({ key: c.key as string, label: c.label, group: c.group, html: draw(c.key) })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, nextIds, own, design.page, design.font, design.bg, design.ink, design.accent, design.coverNameAccent, design.coverImageScale, design.coverTextScale,
+    design.coverEyebrow, design.coverEyebrowText, design.coverYear, design.coverImageIds, design.coverLayout, design.nameSource]);
 
-  // 표지 사진 칸 — 비어 있는 배열이면 홈페이지 순서대로 자동으로 채운다. `0` 은 빈 칸(일부러 비운 것)
+  // 표지 사진 칸 — 고르지 않았으면(빈 배열) 자동으로 들어가는 작품을 그대로 보여 준다. `0` 은 빈 칸(일부러 비운 것)
   const withImg = works.filter((w) => w.url);
-  const slotCount = slotCountOf(design.coverLayout);
-  const baseIds = design.coverImageIds.length ? design.coverImageIds : withImg.map((w) => w.id);
+  const slotCount = coverSlots(design.coverLayout);
+  const baseIds = design.coverImageIds.length ? design.coverImageIds : autoCoverWorks(book, slotCount, nextIds).map((w) => w.id);
   const slotIds: number[] = Array.from({ length: slotCount }, (_, i) => baseIds[i] ?? 0);
   const [activeSlot, setActiveSlot] = useState(0);
   const active = Math.min(activeSlot, Math.max(0, slotCount - 1));
@@ -160,12 +170,21 @@ export function CoverTab({ design, patch, works }: { design: PdfDesign; patch: P
     <div className="space-y-7">
       <Group title="표지 모양">
         <div className="space-y-4">
+          {mocks.own.length > 0 && (
+            <MockGrid
+              label="표지 모양 — 이 디자인의 표지"
+              items={mocks.own}
+              value={design.coverLayout}
+              onPick={(key) => patch({ coverLayout: key as PdfDesign['coverLayout'] })}
+              pageW={dims.w} pageH={dims.h}
+            />
+          )}
           {COVER_GROUPS.map((g) => (
             <div key={g}>
               <p className="mb-1.5 text-xs font-medium text-gray-500">{g}</p>
               <MockGrid
                 label={`표지 모양 — ${g}`}
-                items={mocks.filter((m) => m.group === g)}
+                items={mocks.list.filter((m) => m.group === g)}
                 value={design.coverLayout}
                 onPick={(key) => patch({ coverLayout: key as PdfDesign['coverLayout'] })}
                 pageW={dims.w} pageH={dims.h}
@@ -230,7 +249,7 @@ export function CoverTab({ design, patch, works }: { design: PdfDesign; patch: P
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-xs text-gray-500">
             {slotCount > 1 && filled < slotCount && <span>비운 칸은 표지에 빈 자리로 남습니다.</span>}
             {design.coverImageIds.length > 0 && (
-              <button type="button" onClick={() => patch({ coverImageIds: [] })} className="inline-flex min-h-[40px] items-center text-gray-800 underline underline-offset-4">홈페이지 순서대로(자동)</button>
+              <button type="button" onClick={() => patch({ coverImageIds: [] })} className="inline-flex min-h-[40px] items-center text-gray-800 underline underline-offset-4">자동으로 되돌리기</button>
             )}
           </div>
         </Group>
@@ -284,21 +303,40 @@ const WORKS_LAYOUTS: readonly (readonly [WorksLayout, string])[] = [
 /** 글 정렬 — [작품](시리즈 소개·작품 설명) 과 [약력](작가노트·약력) 이 따로 하나씩 갖는다 */
 const PROSE_ALIGNS: readonly (readonly [ProseAlign, string])[] = [['justify', '양쪽 맞춤'], ['left', '왼쪽'], ['right', '오른쪽']];
 const DESCS: readonly (readonly [DescDepth, string])[] = [['none', '싣지 않음'], ['full', '싣기']];
-const WORKS_CAPTIONS: readonly (readonly [WorksCaption, string])[] = [['below', '아래 가운데'], ['left', '아래 왼쪽'], ['minimal', '제목만']];
+const WORKS_CAPTIONS: readonly (readonly [WorksCaption, string])[] = [['left', '아래 왼쪽'], ['below', '아래 가운데'], ['minimal', '제목만']];
 /** 작품 쪽 배치마다 어떤 설정이 실제로 먹는가 — 안 먹는 것은 흐리게 두고 이유를 적는다 */
 const applies = (wl: WorksLayout) => ({
   // 설명은 한 장에 작품 한 점인 구성에서만 — 자르지 않는 게 원칙이라 격자에서는 뒤 장으로 이으면 책이 글로 뒤덮인다
   desc: wl === 'hero' || wl === 'label',
-  caption: wl === 'duo' || wl === 'grid' || wl === 'feature',
+  caption: wl !== 'label' && wl !== 'full',
 });
 
-export function WorksTab({ design, patch, workCount, pricedCount = 0 }: {
-  design: PdfDesign; patch: Patch; workCount: number;
+/** 알아서 배치가 무엇을 하는지 — 고른 디자인의 배치(`portfolioRecipes.ts`)를 한 줄로 */
+const RECIPE_NOTE: Record<string, string> = {
+  gallery: '한 쪽에 한 점씩, 여백을 넉넉히 둡니다.',
+  minimal: '한 쪽에 한 점씩, 작게 두고 비웁니다.',
+  editorial: '설명이 있는 작품은 그림 옆에 글, 가로 작품은 둘씩.',
+  artwork: '한 쪽에 한 점씩, 지면 끝까지 꽉 채웁니다(자르지 않아요). 가로로 긴 작품은 둘씩.',
+  dark: '한 쪽에 한 점씩 크게, 가로 작품은 둘씩.',
+  collection: '네 점·여섯 점씩 모읍니다. 설명이 있는 작품은 그림 옆에 글.',
+};
+const DEFAULT_NOTE = '작품 수와 모양에 맞춰 한 점 쪽 · 둘씩 · 여러 점 쪽을 섞습니다.';
+
+export function WorksTab({ design, patch, works, pages, pricedCount = 0 }: {
+  design: PdfDesign; patch: Patch; works: PortfolioImage[]; pages: PortfolioPage[];
   /** 가격을 적은 판매 가능한 작품 수(실릴 작품 기준) — 0 이면 켤 게 없다고 알리고 적으러 가는 길을 준다 */
   pricedCount?: number;
 }) {
   const dims = pageDims(design);
   const rules = applies(design.worksLayout);
+  const workCount = works.length;
+  const dir = directionByKey(design.direction);
+  // 설명을 쓴 작품 — 실린 순서의 번호로 말한다(작품 목록·쪽번호와 같은 번호)
+  const describedNo = useMemo(() => {
+    const order = pages.flatMap((p) => p.workIds ?? []);
+    return works.filter((w) => String(w.description ?? '').trim()).map((w) => order.indexOf(w.id) + 1).filter((n) => n > 0).sort((a, b) => a - b);
+  }, [works, pages]);
+  const indexReady = worksIndexReady(works);
   // 배치 7종 — 그 배치 정원의 두 배만큼 그려야 꽉 찬 쪽이 나온다(6장 고정이면 '4점씩' 이 3점으로 그려진다)
   const mocks = useMemo(() => WORKS_LAYOUTS.map(([key, label]) => {
     const n = WORKS_PER_PAGE[key] * 2;
@@ -340,7 +378,7 @@ export function WorksTab({ design, patch, workCount, pricedCount = 0 }: {
             {dot(design.auto)}
             <span className="min-w-0">
               <span className="block text-sm font-medium text-gray-950">알아서 배치 <span className="font-normal text-gray-500">· 권장</span></span>
-              <span className="mt-0.5 block break-keep text-xs leading-relaxed text-gray-500">작품 수와 모양에 맞춰 큰 그림 쪽과 여러 점 쪽을 섞습니다. 쪽수가 가장 적게 나옵니다.</span>
+              <span className="mt-0.5 block break-keep text-xs leading-relaxed text-gray-500">{dir ? `'${dir.name}'의 배치로 — ${RECIPE_NOTE[dir.key] ?? DEFAULT_NOTE}` : DEFAULT_NOTE}</span>
             </span>
           </button>
           <button type="button" role="radio" aria-checked={!design.auto} onClick={() => patch({ auto: false })} className={radio(!design.auto)}>
@@ -360,14 +398,18 @@ export function WorksTab({ design, patch, workCount, pricedCount = 0 }: {
 
       <Group
         title="작품 설명"
-        note={descOn
-          ? '작품마다 적어 둔 설명을 그 작품 쪽에 싣습니다. 자르지 않고, 길면 다음 쪽으로 이어집니다.'
-          : '설명은 한 쪽에 작품 한 점인 배치(1점 크게 · 작품+설명)에서만 실립니다.'}
+        note={!descOn
+          ? '설명은 한 쪽에 작품 한 점인 배치(1점 크게 · 작품+설명)에서만 실립니다.'
+          : describedNo.length === 0
+            ? '작품 설명을 쓴 작품이 아직 없어요. 쪽 위의 [작품 정보]에서 쓰면 그 작품 쪽에 실립니다.'
+            : design.desc === 'none'
+              ? `설명을 쓴 ${describedNo.length}점의 글을 싣지 않습니다.`
+              : `설명을 쓴 ${describedNo.length}점 모두 실립니다${describedNo.length <= 12 ? ` — ${describedNo.join(' · ')}번 작품` : ''}. 길면 다음 쪽으로 이어집니다.`}
       >
         <Chips label="작품 설명" value={design.desc} options={DESCS} onChange={(v) => patch({ desc: v })} disabled={!descOn} />
       </Group>
 
-      <Group title="작품 정보 위치" note={capOn ? '제목·재료·크기를 그림 아래 어디에 둘지.' : '여러 점을 놓는 배치(크게+작게 · 2점씩 · 4점씩)에서만 고를 수 있어요. 나머지는 배치가 정합니다.'}>
+      <Group title="작품 정보 위치" note={capOn ? "설명이 있는 작품은 늘 왼쪽입니다. '제목만'은 여러 점을 놓는 쪽에 적용됩니다." : '꽉 채우기 · 작품+설명 배치에서는 배치가 정합니다.'}>
         <Chips label="작품 정보 위치" value={design.worksCaption} options={WORKS_CAPTIONS} onChange={(v) => patch({ worksCaption: v })} disabled={!capOn} />
       </Group>
 
@@ -387,12 +429,17 @@ export function WorksTab({ design, patch, workCount, pricedCount = 0 }: {
           onChange={(v) => patch({ showPrice: v })}
           label="작품 가격 싣기"
           disabled={pricedCount === 0}
-          hint={pricedCount === 0 ? <Link to={editHref('works')} className="underline underline-offset-2">가격 적으러 가기</Link> : undefined}
+          hint={pricedCount === 0 ? <Link to={editHref('works', { from: 'portfolio' })} className="underline underline-offset-2">가격 적으러 가기</Link> : undefined}
         />
       </Group>
 
-      <Group title="작품 목록 쪽" note={workCount >= 6 ? '맨 뒤에 실린 작품을 작은 그림과 쪽번호로 한 번 더 모아 보여 줍니다.' : '작품이 6점 이상일 때 만들어집니다.'}>
-        <CheckRow checked={design.worksIndex} onChange={(v) => patch({ worksIndex: v })} label="작품 목록 싣기" disabled={workCount < 6} />
+      <Group
+        title="작품 목록 쪽"
+        note={workCount < 6 ? '작품이 6점 이상일 때 만들어집니다.'
+          : !indexReady ? '작품 정보(제목·재료·크기)가 적힌 작품이 절반은 되어야 만들어집니다 — 번호만 늘어선 쪽이 되지 않게요.'
+          : '작은 그림 · 제목 · 재료 · 크기 · 쪽번호를 실린 순서대로 모아 보여 줍니다.'}
+      >
+        <CheckRow checked={design.worksIndex} onChange={(v) => patch({ worksIndex: v })} label="작품 목록 싣기" disabled={!indexReady} />
       </Group>
 
       <Group title="글 정렬" note="시리즈 소개와 작품 설명 글의 정렬입니다. 작가노트·약력은 [약력] 탭에서 따로 고릅니다.">
@@ -410,8 +457,9 @@ export function WorksTab({ design, patch, workCount, pricedCount = 0 }: {
  */
 const CV_POSITIONS: readonly (readonly [CvPosition, string])[] = [['after', '작품 뒤'], ['before', '작품 앞']];
 const CV_COLUMNS: readonly (readonly [CvColumns, string])[] = [['auto', '자동'], ['one', '한 단'], ['two', '두 단']];
+/** 쓰러 가는 길 — 저장하면 이 화면으로 돌아온다(`from`) */
 const cvWriteHref = (key: CvItemKey) =>
-  key === 'statement' ? editHref('intro', { focus: 'statement' }) : key === 'bio' ? editHref('cv', { focus: 'biography' }) : editHref('cv');
+  key === 'statement' ? editHref('intro', { focus: 'statement', from: 'portfolio' }) : key === 'bio' ? editHref('cv', { focus: 'biography', from: 'portfolio' }) : editHref('cv', { from: 'portfolio' });
 
 export function CvTab({ design, patch, book }: { design: PdfDesign; patch: Patch; book: PortfolioBookData }) {
   const items = cvItems(book, design);
@@ -457,9 +505,11 @@ export function CvTab({ design, patch, book }: { design: PdfDesign; patch: Patch
 
       <Group
         title="작가노트 쪽에 프로필 사진"
-        note={!hasAvatar
-          ? <>프로필 사진을 올리면 작가노트 옆에 실을 수 있어요 — <Link to="/mypage" className={link}>프로필에서 올리기</Link></>
-          : !statementOn ? '작가노트를 실을 때만 고를 수 있어요.' : '작가노트 글 옆에 실립니다. 마지막 장의 사진은 [이름·연락처] 탭에서 따로 고릅니다.'}
+        note={book.user.avatarExternal
+          ? <>지금 프로필 사진은 카카오에서 온 사진이라 PDF 에 실을 수 없어요 — <Link to="/mypage" className={link}>프로필에서 사진 올리기</Link></>
+          : !hasAvatar
+            ? <>프로필 사진을 올리면 작가노트 옆에 실을 수 있어요 — <Link to="/mypage" className={link}>프로필에서 올리기</Link></>
+            : !statementOn ? '작가노트를 실을 때만 고를 수 있어요.' : '이름 칸 아래에 자르지 않고 실립니다. 사진은 책에 한 번만 실려요 — 여기에 실으면 연락처 쪽에는 빠집니다.'}
       >
         <CheckRow checked={design.artistPhoto} onChange={(v) => patch({ artistPhoto: v })} label="프로필 사진 싣기" disabled={!hasAvatar || !statementOn} />
       </Group>
@@ -550,10 +600,12 @@ export function StyleTab({ design, patch }: { design: PdfDesign; patch: Patch })
  * 표지 이름은 닉네임이 먼저였고(실서버 작가 47명 중 18명이 실명과 다르다), 마지막 장에는 이메일·전화번호·인스타·홈페이지 QR 이
  * 전부 자동으로 실렸다(47명 전원이 전화번호를 등록해 두었다) — 미리보기를 끝까지 내려 봐야 알았다.
  * 기본은 실명 · 전부 싣기(사용자 결정 2026-10-03). 여기서 바꾼다.
+ * 2026-11-30 — 연락처는 약력 쪽 아래에 앉는다(연락처만 있는 마지막 장을 만들지 않는다). 프로필 사진은 책에 한 번만.
  */
 export function InfoTab({ design, patch, book }: { design: PdfDesign; patch: Patch; book: PortfolioBookData }) {
   const info = printedInfo(book, design);
   const hasAvatar = !!String(book.user.avatar ?? '').trim();
+  const photo = photoPlacement(book, design);   // 사진은 책에 한 번만 — 작가노트에 실리면 여기서는 고를 수 없다
   const radio = (on: boolean) => cn('flex min-h-[48px] w-full items-center gap-3 rounded-xl border px-3 text-left transition-colors', on ? 'border-gray-900 ring-1 ring-gray-900' : 'border-gray-300 hover:border-gray-500');
   const dot = (on: boolean) => (
     <span aria-hidden className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-full border-2', on ? 'border-gray-900' : 'border-gray-400')}>
@@ -565,7 +617,7 @@ export function InfoTab({ design, patch, book }: { design: PdfDesign; patch: Pat
 
   return (
     <div className="space-y-7">
-      <Group title="문서에 찍는 이름" note="표지·각 쪽의 머리말·약력·마지막 장·파일 이름에 쓰입니다.">
+      <Group title="문서에 찍는 이름" note="표지·각 쪽의 머리말·약력·파일 이름에 쓰입니다.">
         {info.canChooseName ? (
           <div role="radiogroup" aria-label="문서에 찍는 이름" className="space-y-2">
             <button type="button" role="radio" aria-checked={design.nameSource === 'real'} onClick={() => patch({ nameSource: 'real' })} className={radio(design.nameSource === 'real')}>
@@ -585,7 +637,7 @@ export function InfoTab({ design, patch, book }: { design: PdfDesign; patch: Pat
         )}
       </Group>
 
-      <Group title="마지막 장에 실을 연락처" note="갤러리·심사자가 연락할 방법입니다. 끈 것은 PDF 에 찍히지 않습니다.">
+      <Group title="실을 연락처" note="약력 쪽 맨 아래에 실립니다(약력 쪽이 없으면 마지막 쪽에). 끈 것은 PDF 에 찍히지 않습니다.">
         <div className="divide-y divide-gray-100">
           {info.contacts.map((c) => (
             <CheckRow
@@ -599,13 +651,20 @@ export function InfoTab({ design, patch, book }: { design: PdfDesign; patch: Pat
             />
           ))}
         </div>
-        {!info.printedText && !(design.contactPhoto && hasAvatar) && (
-          <p className="mt-2 break-keep text-xs leading-relaxed text-gray-500">실을 연락처가 없어 마지막 장을 만들지 않습니다.</p>
+        {!info.printedText && (
+          <p className="mt-2 break-keep text-xs leading-relaxed text-gray-500">실을 연락처가 없어 연락처를 싣지 않습니다.</p>
         )}
       </Group>
 
-      <Group title="마지막 장에 프로필 사진" note={hasAvatar ? '연락처 옆에 실립니다. 작가노트 쪽의 사진은 [약력] 탭에서 따로 고릅니다.' : <>프로필 사진을 올리면 마지막 장에 실을 수 있어요 — <Link to="/mypage" className={link}>프로필에서 올리기</Link></>}>
-        <CheckRow checked={design.contactPhoto} onChange={(v) => patch({ contactPhoto: v })} label="프로필 사진 싣기" disabled={!hasAvatar} />
+      <Group
+        title="연락처에 프로필 사진"
+        note={book.user.avatarExternal
+          ? <>지금 프로필 사진은 카카오에서 온 사진이라 PDF 에 실을 수 없어요 — <Link to="/mypage" className={link}>프로필에서 사진 올리기</Link></>
+          : !hasAvatar ? <>프로필 사진을 올리면 연락처 옆에 실을 수 있어요 — <Link to="/mypage" className={link}>프로필에서 올리기</Link></>
+          : photo.statement ? '작가노트 쪽에 실려 있어요. 사진은 책에 한 번만 실립니다 — 여기에 싣고 싶으면 [약력] 탭에서 작가노트 사진을 꺼 주세요.'
+          : undefined}
+      >
+        <CheckRow checked={design.contactPhoto} onChange={(v) => patch({ contactPhoto: v })} label="프로필 사진 싣기" disabled={!hasAvatar || photo.statement || !info.printedText} />
       </Group>
     </div>
   );

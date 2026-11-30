@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>디자인 여섯</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1840px; height: 1170px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 28px; font-weight: 700">디자인을 고르면 속지도 바뀐다</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #45484c">지금은 여섯 모두 2쪽부터 배치가 같다(왼쪽 세 쪽 — 표지 · 4쪽 · 6쪽, 6쪽은 전부 깨져 있다). 디자인마다 제 배치를 갖게 한다. 배치를 직접 고르고 싶으면 [작품] 탭에서 지금처럼.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; row-gap: 30px">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 14px"><span style="font-size: 20px; font-weight: 700">{{ r.name }}</span><span style="font-size: 17px; color: #45484c">{{ r.note }}</span></div>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div style="display: flex; flex-direction: column; gap: 8px"><img src="{{ r.now }}" alt="{{ r.altNow }}" style="width: 412px; height: 189px; display: block"><span style="font-size: 15px; color: #45484c">지금</span></div>
+<div style="display: flex; flex-direction: column; gap: 8px"><img src="{{ r.next }}" alt="{{ r.altNext }}" style="width: 412px; height: 189px; display: block"><span style="font-size: 15px; font-weight: 700">개선</span></div>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="background: #ffffff; padding: 24px 30px; font-size: 18px; line-height: 1.7">'작품 우선'은 작품을 지면 끝까지 — 자르지 않고 폭에 꽉 채운다. '에디토리얼'과 '다크 룩북'의 지금 표지는 세로 용지에서 그림이 지면의 10분의 1쯤이라 표지를 다시 잡았다. 처음 들어온 작가는 추천 첫째(글이 많으면 에디토리얼, 작품 정보가 채워졌으면 갤러리 도록 …)로 시작하고, 이미 고른 작가의 색·글꼴·표지는 그대로 둔다.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":1170}}'>
+class Component extends DCLogic {
+renderVals() {
+const rows = [
+{ name: '갤러리 도록', note: '한 점씩, 여백 넉넉히', now: '/_blob/b19b968f843e3d955d896288f7f5fc57', next: '/_blob/e7ca98a01b8c2af24d82b7dd320e0de8' },
+{ name: '에디토리얼', note: '그림 옆에 글, 크기 변화', now: '/_blob/beb8d8bc7dfa6e416f7cf87becad95bc', next: '/_blob/b2671717614a0d5387820df8c3c4726d' },
+{ name: '미니멀', note: '작게 두고 비운다', now: '/_blob/597cba698d17873a357e4accdadbcc9c', next: '/_blob/cf364c596dd9ef6ee27cc08715432d3b' },
+{ name: '작품 우선', note: '지면 끝까지, 자르지 않고', now: '/_blob/46e8e957cf3a514c9b99e20f46a066e8', next: '/_blob/5bf5d5f2f932f3ed90cf2c5b5b84e38a' },
+{ name: '다크 룩북', note: '어두운 지면, 크게', now: '/_blob/f74570ad12eb7502961118220ad9cc24', next: '/_blob/27adaea27e7a86ce80f71a257faf7149' },
+{ name: '모아보기', note: '네 점·여섯 점씩', now: '/_blob/180014512ebf995cbc875cc20091d1d4', next: '/_blob/bccf85a6270daea46f3f12a98f61fc97' },
+];
+return { rows: rows.map((r) => ({ ...r, altNow: r.name + ' 지금 세 쪽', altNext: r.name + ' 개선 세 쪽' })) };
+}
+}
+</script>
+</body>
+</html>

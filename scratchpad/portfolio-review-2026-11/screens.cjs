@@ -1,0 +1,15 @@
+/** 지금 화면 — 지어낸 작가 데이터로(응답만 바꿔 끼운다, DB 를 건드리지 않는다) */
+const fs = require('fs'), path = require('path'); const { chromium, devices } = require(path.resolve(__dirname, '../../e2e/node_modules/playwright'));
+const BASE = 'http://localhost:5183', API = 'http://localhost:4001/api'; const OUT = path.join(__dirname, 'assets/screen'); fs.mkdirSync(OUT, { recursive: true });
+(async () => {
+  const { book } = await import('./mock-data.mjs'); const r = await fetch(`${API}/auth/dev-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'intro-sample@artlink.test' }) }); const acc = await r.json(); acc.user = { ...acc.user, ...book.user, nickname: '윤서진' };
+  const pf = { id: 1, userId: acc.user.id, images: book.images, statement: book.statement, biography: book.biography, career: book.career, seriesInfo: book.seriesInfo, tagline: null, designConfig: null, versions: [], portfolioFileUrl: null, showPrice: false, showAvatar: false };
+  const b = await chromium.launch();
+  for (const [name, o] of [['pc', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }], ['iphone', devices['iPhone 13']]]) {
+    const { defaultBrowserType, ...opts } = o; const ctx = await b.newContext({ ...opts, storageState: { cookies: [], origins: [{ origin: BASE, localStorage: [{ name: 'artlink-auth', value: JSON.stringify({ state: { token: acc.token, user: acc.user, isAuthenticated: true }, version: 0 }) }, { name: 'artlink-homepage-nudge-snooze', value: JSON.stringify({ [String(acc.user.id)]: 8.64e15 }) }] }] } });
+    const p = await ctx.newPage(); await p.route('**/api/visits', q => q.fulfill({ status: 200, body: '{}' })); await p.route('**/api/portfolio', q => q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pf) })); await p.route('**/api/auth/me', q => q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: acc.user }) })); await p.route('**/api/portfolio/design', q => q.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await p.route('**/__mock/**', q => { const u = q.request().url(); fs.existsSync; const f = path.join(__dirname, 'assets/art', (u.includes('/t800/') || u.includes('/t240/') ? 't800-' : '') + u.split('/').pop()); q.fulfill({ body: fs.readFileSync(f), contentType: 'image/jpeg' }); });
+    await p.goto(`${BASE}/mypage?tab=portfolio`); await p.waitForSelector('[data-book-preview]'); await p.waitForTimeout(2500); await p.screenshot({ path: `${OUT}/${name}-0.png` });
+    if (name === 'pc') { await p.getByRole('tab', { name: /^작품/ }).click(); await p.waitForTimeout(1200); await p.screenshot({ path: `${OUT}/${name}-works.png` }); await p.getByRole('tab', { name: /^표지/ }).click(); await p.waitForTimeout(800); const n = await p.evaluate(() => document.documentElement.scrollHeight); console.log('전체 높이', n, '쪽 하나', await p.evaluate(() => { const q = document.querySelector('[data-page-index="3"] [data-scaled-page]').getBoundingClientRect(); return [q.width, q.height]; })); }
+  } await b.close();
+})();

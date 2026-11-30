@@ -10,6 +10,8 @@
  *   ⑤ 누르는 곳이 작지 않다 · 글자가 12px 아래로 내려가지 않는다       (예전: 16~28px 단추, 글자의 47% 가 11px 이하)
  *   ⑥ 저장 창·작품 고르기·크게 보기가 화면 안에 들어오고 주 버튼이 눌린다
  *   ⑦ 들어올 때 원본 사진을 받지 않는다(800px 썸네일)                  (예전: 8점 5.7MB · 30점 23.5MB)
+ *   ⑧ 책 전체를 볼 수 있다 — 1280px 이상은 왼쪽 쪽 줄(따라온다), 그 아래는 [한눈에]  (예전: 12점 책이 화면 11.6장 길이)
+ *   ⑨ 쪽 위 [작품 정보] — 창이 화면 안에 들어오고 [저장] 이 스크롤 없이 눌린다      (예전: 홈페이지 편집으로 나가야 했다)
  *
  * 계정: 작품 0점(`seed-nudge-demo.ts`) + 하니스가 직접 만드는 작품 12점 작가(진짜 업로드 — 썸네일이 있어야 ⑦ 을 잴 수 있다).
  * **로컬 데모 DB 전용.** 디자인 저장(PUT /portfolio/design)은 가로채 DB 를 바꾸지 않는다.
@@ -56,7 +58,7 @@ const SCREENS = {
 /** 편집 탭과 그 탭이 고치는 쪽(미리보기가 데려가야 할 쪽). 색·글꼴은 모든 쪽이라 보던 자리에 둔다 */
 const TABS = [
   ['표지', '[data-page-kind="cover"]'], ['작품', '[data-page-kind="works"]'], ['약력', '[data-page-part="statement"]'],
-  ['색·글꼴', null], ['이름·연락처', '[data-page-kind="contact"]'],
+  ['색·글꼴', null], ['이름·연락처', '[data-page-contact]'],
 ];
 /** 누르는 곳의 하한(px) — 가로·세로 모두. 예전 화면의 단추는 16~28px 이었다 */
 const TAP_MIN = 40;
@@ -509,6 +511,80 @@ const pageInBand = (page, sel, top, bottom) => page.evaluate(([k, t, b]) => {
       await shot(p, '작품고르기');
       await pk.locator('button[aria-label="닫기"]').click();
       await pk.waitFor({ state: 'detached', timeout: 5000 });
+
+      // ⑧ 책 전체
+      const pagesN = await p.locator('[data-book-preview] [data-page-index]').count();
+      if (d.viewport.width >= 1280) {
+        const rail = p.locator('[data-page-rail]');
+        const cur = () => rail.locator('button[aria-current="page"]').first().getAttribute('aria-label');
+        const railBox = async () => p.evaluate(() => {
+          const r = document.querySelector('[data-page-rail] > div').getBoundingClientRect();
+          return { y: Math.round(r.top), b: Math.round(r.bottom), bar: Math.round(document.querySelector('[data-maker-bar]').getBoundingClientRect().top) };
+        });
+        const b0 = await railBox();
+        check(who, '⑧ 쪽 줄 — 쪽 수만큼, 아래 바 위에서 끝난다', (await rail.locator('button').count()) === pagesN && b0.b <= b0.bar + 1, `쪽 ${pagesN} · 줄 ${await rail.locator('button').count()} · y=${b0.y}~${b0.b} 바 ${b0.bar}`);
+        const tapR = await tapTargets(p, '[data-page-rail]', TAP_MIN);
+        const txtR = await smallText(p, '[data-page-rail]', TEXT_MIN);
+        check(who, '⑧ 쪽 줄 — 누르는 곳·글자 크기', tapR.bad.length === 0 && txtR.small.length === 0, `가장 작은 변 ${tapR.smallest}px · 작은 글자 ${txtR.small.length}`);
+        // 내려 보면 지금 쪽이 따라오고, 줄은 상단바와 아래 바 사이에 남아 있다
+        await p.evaluate((i) => document.querySelector(`[data-page-index="${i}"]`).scrollIntoView({ block: 'start' }), pagesN - 1);
+        await settle(p); await p.waitForTimeout(250);
+        const b1 = await railBox();
+        const at = await cur();
+        const inRail = await rail.locator('button[aria-current="page"]').first().evaluate((el) => { const r = el.getBoundingClientRect(); const q = document.querySelector('[data-page-rail] > div').getBoundingClientRect(); return r.top >= q.top - 1 && r.bottom <= q.bottom + 1; });
+        check(who, '⑧ 쪽 줄 — 보는 쪽을 따라온다(줄 안에서만)', /^\d+쪽/.test(at || '') && Number((at || '').match(/^\d+/)[0]) >= pagesN - 1 && inRail && b1.y >= navH - 1 && b1.b <= b1.bar + 1, `지금 ${at} · 줄 y=${b1.y}~${b1.b}`);
+        // 눌러서 그 쪽으로
+        await rail.locator('button').nth(2).click();
+        await p.waitForTimeout(700); await settle(p);
+        const y2 = await p.locator('[data-page-index="2"]').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        check(who, '⑧ 쪽 줄 — 누르면 그 쪽으로 간다', y2 >= navH - 2 && y2 <= navH + 40, `3쪽 y=${y2}`);
+        await p.evaluate(() => scrollTo(0, 0)); await settle(p);
+      } else {
+        const toggle = p.locator('button', { hasText: /^한눈에$/ });
+        const t = await probe(toggle);
+        check(who, '⑧ [한눈에] 가 첫 화면에서 눌린다', !!t && t.inView && t.hit && t.h >= TAP_MIN, fmt(t));
+        await toggle.click();
+        const ov = p.locator('[data-page-overview]');
+        await ov.waitFor({ timeout: 8000 });
+        await p.waitForTimeout(500);
+        const n = await ov.locator('button').count();
+        const first6 = await ov.locator('button').evaluateAll((els) => els.slice(0, 6).filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('[data-maker-bar]').getBoundingClientRect().top + 40; }).length);
+        const tapO = await tapTargets(p, '[data-page-overview]', TAP_MIN);
+        check(who, '⑧ 한눈에 — 책 전체가 격자로, 첫 화면에 여섯 쪽 넘게', n === pagesN && first6 >= Math.min(6, pagesN) && (await overflowX(p)) <= 1 && tapO.bad.length === 0, `쪽 ${n}/${pagesN} · 첫 화면 ${first6} · 넘침 ${await overflowX(p)}`);
+        await shot(p, '한눈에');
+        await ov.locator('button').nth(pagesN - 2).click();
+        await ov.waitFor({ state: 'detached', timeout: 8000 });
+        await p.waitForTimeout(500); await settle(p);
+        const yb = await p.locator(`[data-page-index="${pagesN - 2}"]`).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        check(who, '⑧ 한눈에서 쪽을 누르면 그 쪽이 크게 보인다', yb >= navH - 2 && yb <= navH + 60, `${pagesN - 1}쪽 y=${yb}`);
+        // 넓은 화면(1024~1279)은 돌아오며 편집 패널이 다시 열린다 — 다음 확인을 위해 닫는다
+        if (wide && (await p.locator('[data-customize]').count())) await p.locator('[data-customize] button[aria-label="꾸미기 닫기"]').click();
+        await p.evaluate(() => scrollTo(0, 0)); await settle(p);
+      }
+
+      // ⑨ 쪽 위 [작품 정보]
+      {
+        const btn = p.locator('[data-book-preview] button[aria-label$="작품 정보"]').first();
+        await btn.scrollIntoViewIfNeeded();
+        await settle(p);
+        await btn.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 200));
+        await settle(p);
+        const bm = await probe(btn);
+        const y0 = await p.evaluate(() => Math.round(scrollY));
+        await btn.click();
+        const md = p.locator('[role=dialog][aria-label="작품 정보"]');
+        await md.waitFor({ timeout: 8000 });
+        await p.waitForTimeout(350);
+        const sv = await probe(md.locator('button', { hasText: /^저장$/ }));
+        const mb = await md.evaluate((el) => { const r = el.getBoundingClientRect(); return { y: Math.round(r.top), b: Math.round(r.bottom), ox: Math.round(Math.max(0, r.right - innerWidth, -r.left)) }; });
+        check(who, '⑨ 쪽 위 [작품 정보] — 창이 화면 안, [저장] 이 스크롤 없이 눌린다', !!bm && bm.hit && bm.h >= TAP_MIN && !!sv && sv.inView && sv.hit && mb.y >= 0 && mb.ox === 0, `단추 ${fmt(bm)} · 저장 ${fmt(sv)} · 창 y=${mb.y}~${mb.b}`);
+        await shot(p, '작품정보');
+        await md.locator('button[aria-label="닫기"]').click();
+        await md.waitFor({ state: 'detached', timeout: 5000 });
+        const y1 = await p.evaluate(() => Math.round(scrollY));
+        check(who, '⑨ 닫으면 보던 자리 그대로', Math.abs(y1 - y0) <= 2, `${y0} → ${y1}`);
+        await p.evaluate(() => scrollTo(0, 0)); await settle(p);
+      }
 
       // ⑥ 크게 보기
       await p.locator('[data-page-index="0"] > button').click();

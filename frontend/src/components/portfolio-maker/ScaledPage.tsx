@@ -15,7 +15,8 @@ import { esc } from '@/lib/operationPdf';
  * 그때마다 404 를 한 번씩 쏘고 깜빡이면 안 된다.
  */
 const missingThumbs = new Set<string>();
-const THUMB_PAIR = /src="([^"]+)" data-full="([^"]+)"/g;
+// 썸네일에는 `srcset`·`sizes` 가 붙는다(원본 크기로 놓이게 — portfolioFormats.ts `img`). 원본으로 되돌릴 땐 함께 떼어 낸다
+const THUMB_PAIR = /src="([^"]+)" data-full="([^"]+)"(?: srcset="[^"]*" sizes="[^"]*")?/g;
 /** 썸네일이 없다고 알려진 사진은 원본 주소로 바꿔 싣는다 */
 function withKnownOriginals(html: string): string {
   if (missingThumbs.size === 0) return html;
@@ -43,6 +44,8 @@ export default function ScaledPage({ html, w, h, scale, className }: {
       // 엔진이 주소를 HTML 로 이스케이프해 실었으므로, 속성에서 읽은 값(복원된 주소)이 아니라 **실린 글자 그대로**를 열쇠로 쓴다
       missingThumbs.add(esc(full));
       im.removeAttribute('data-full');
+      im.removeAttribute('srcset');
+      im.removeAttribute('sizes');
       im.src = full;
       bump((n) => n + 1);
     };
@@ -53,10 +56,13 @@ export default function ScaledPage({ html, w, h, scale, className }: {
 
   return (
     // data-scaled-page: 이 안의 글자 크기·단추는 '줄여 그린 지면'의 것이다 — 화면 글자 크기를 세는 하니스가 여기를 건너뛴다
-    <div data-scaled-page style={{ width: w * scale, height: h * scale }} className={cn('relative overflow-hidden bg-white', className)}>
+    // contentVisibility: 화면에서 먼 쪽은 그리지 않는다(크기는 정해져 있다) — 쪽 줄과 미리보기에 같은 책이 두 벌 떠 있다
+    <div data-scaled-page style={{ width: w * scale, height: h * scale, contentVisibility: 'auto' }} className={cn('relative overflow-hidden bg-white', className)}>
       <div
         ref={ref}
-        style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: 'top left' }}
+        // ⚠️ textAlign — 쪽은 대개 **버튼 안**에 그려지고(누르면 크게 보기) 버튼은 글을 가운데로 맞춘다. 그래서 화면의 제목·약력이
+        //    PDF 와 달리 가운데에 떠 있었다(13쪽 중 7쪽, 2026-11-30 실측). 지면은 늘 왼쪽에서 시작한다
+        style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: 'top left', textAlign: 'left' }}
         // 쪽 HTML 은 엔진이 만든다 — 작가가 쓴 글은 전부 `esc()` 를 거친다(portfolioFormats.ts)
         dangerouslySetInnerHTML={{ __html: safeHtml }}
       />

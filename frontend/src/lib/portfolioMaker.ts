@@ -9,7 +9,7 @@
  *
  * 여기에는 화면이 내리는 판단을 모아 둔다 — 화면(React)에 흩어 두면 테스트할 수 없다.
  */
-import type { DesignDirection } from '@/lib/portfolioDirection';
+import { directionByKey, type DesignDirection } from '@/lib/portfolioDirection';
 import { careerLineText, normalizeCareer } from '@/lib/artwork';
 import {
   contactRows, normalizePdfDesign, portfolioName,
@@ -43,9 +43,10 @@ export const TAB_KEYS: Record<CustomizeTab, readonly (keyof PdfDesign)[]> = {
   style: ['bg', 'ink', 'accent', 'font'],
   info: ['nameSource', 'contact', 'contactPhoto'],
 };
-/** 그 탭의 값만 처음 상태로 — 다른 탭·용지는 그대로 */
+/** 그 탭의 값만 처음 상태로 — 다른 탭·용지는 그대로. '처음' 은 **고른 디자인**의 값이다(디자인을 고르지 않은 옛 책은 기본값) */
 export function resetTab(design: PdfDesign, tab: CustomizeTab): PdfDesign {
-  const base = normalizePdfDesign(null);
+  const dir = directionByKey(design.direction);
+  const base = dir ? applyDirection(normalizePdfDesign(null), dir) : normalizePdfDesign(null);
   const next: PdfDesign = { ...design };
   for (const k of TAB_KEYS[tab]) (next as unknown as Record<string, unknown>)[k] = base[k];
   return next;
@@ -57,7 +58,7 @@ export const isCustomizeTab = (v: unknown): v is CustomizeTab => CUSTOMIZE_TABS.
  * (예전 휴대폰 화면: 표지를 골라도 화면 안에 미리보기가 한 장도 없었다. 0.8~1.3 화면 아래).
  * 색·글꼴은 모든 쪽이 바뀌므로 보던 자리에 둔다(null).
  */
-export function pageIndexForTab(pages: Pick<PortfolioPage, 'kind' | 'works'>[], tab: CustomizeTab): number | null {
+export function pageIndexForTab(pages: Pick<PortfolioPage, 'kind' | 'works' | 'contact'>[], tab: CustomizeTab): number | null {
   if (tab === 'style') return null;
   if (tab === 'cover') return pages.length > 0 ? 0 : null;
   if (tab === 'works') {
@@ -72,8 +73,8 @@ export function pageIndexForTab(pages: Pick<PortfolioPage, 'kind' | 'works'>[], 
     const i = pages.findIndex((p) => p.kind === 'cv' || (p as Pick<PortfolioPage, 'part'>).part === 'statement');
     return i >= 0 ? i : null;
   }
-  // 이름·연락처 — 마지막 장. 연락처를 전부 꺼서 그 장이 없으면 이름이 찍히는 표지로
-  const c = pages.findIndex((p) => p.kind === 'contact');
+  // 이름·연락처 — 연락처가 실린 쪽(약력·작품 목록 쪽 아래 또는 따로 한 쪽). 전부 꺼서 없으면 이름이 찍히는 표지로
+  const c = pages.findIndex((p) => p.kind === 'contact' || p.contact === true);
   return c >= 0 ? c : (pages.length > 0 ? 0 : null);
 }
 
@@ -205,15 +206,29 @@ export function nextSelectionName(existing: { name: string }[], base = '제출�
 
 // ── 디자인 줄 ──────────────────────────────────────────────────────────────
 /**
- * 지금 디자인이 그 방향 **그대로인가** — 디자인 줄의 ✓.
- * 저장된 `direction` 키만 보면 방향을 고른 뒤 표지·색을 직접 바꿔도 ✓ 가 남아 '도록' 이라 적힌 카드와 화면이 다른 모양이 된다.
- * 방향이 정한 값이 전부 그대로이고 자동 배치가 켜져 있을 때만 맞다고 본다(자동 배치에서는 `worksLayout` 을 엔진이 안 본다).
+ * 지금 책이 쓰는 디자인 — 디자인 줄에서 늘 표시된다(2026-11-30).
+ * 예전엔 방향이 정한 값이 **전부 그대로일 때만** ✓ 라, 표지 하나만 바꿔도 여섯 중 아무것도 고르지 않은 화면이 됐다(처음 들어온 작가도 그랬다).
+ * 속지의 배치는 여전히 그 디자인의 것이고, 카드 그림은 **지금 값으로** 그리므로 카드와 화면이 다른 모양이 되지 않는다.
  */
-export function directionMatches(design: PdfDesign, dir: Pick<DesignDirection, 'design'>): boolean {
-  if (!design.auto) return false;
-  // 용지는 디자인이 아니다 — 맨 위에서 따로 고른다(`applyDirection` 이 그대로 둔다)
-  return (Object.keys(dir.design) as (keyof PdfDesign)[])
-    .every((k) => k === 'worksLayout' || k === 'page' || design[k] === dir.design[k]);
+export const isCurrentDirection = (design: Pick<PdfDesign, 'direction'>, key: string): boolean => design.direction === key;
+
+/** 이 화면에서 디자인을 저장한 적이 있는가 — 홈페이지 편집이 쓴 값(색·글꼴·대표작)만 있으면 아직 고르지 않은 것이다 */
+export function isMakerSaved(raw: unknown): boolean {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return ['coverLayout', 'worksLayout', 'density', 'palette', 'page', 'direction'].some((k) => o[k] !== undefined && o[k] !== null);
+}
+
+/**
+ * 처음 들어온 작가의 디자인 — **추천 첫째**(2026-11-30 사용자 결정). 이미 고른 작가는 저장한 그대로(색·글꼴·표지 모두).
+ * 홈페이지에서 색·글꼴을 고른 작가는 그 값을 지킨다 — 웹과 PDF 는 한 벌이다.
+ */
+export function initialDesign(raw: unknown, first: Pick<DesignDirection, 'key' | 'design'> | undefined): PdfDesign {
+  const saved = normalizePdfDesign(raw);
+  if (isMakerSaved(raw) || !first) return saved;
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const next = applyDirection(saved, first);
+  for (const k of ['bg', 'ink', 'accent', 'font'] as const) if (o[k] !== undefined && o[k] !== null) (next as unknown as Record<string, unknown>)[k] = saved[k];
+  return next;
 }
 
 /**
@@ -223,6 +238,30 @@ export function directionMatches(design: PdfDesign, dir: Pick<DesignDirection, '
  */
 export function applyDirection(design: PdfDesign, dir: Pick<DesignDirection, 'key' | 'design'>): PdfDesign {
   return { ...design, ...dir.design, page: design.page, direction: dir.key, auto: true };
+}
+
+// ── 프로필 사진 ────────────────────────────────────────────────────────────
+/**
+ * PDF 에 실을 수 있는 프로필 사진 — **우리 저장소의 사진만**. 아니면 빈 글.
+ * 카카오 프로필 사진(실서버 작가 49명 중 21명)은 다른 사이트의 그림이라 파일을 만들 때 받아 올 수 없다 — 예전엔 빈 칸으로 저장되고
+ * "사진 1장을 못 받았어요" 만 떴다(2026-11-30 발견).
+ */
+export function printableAvatar(avatar: string | null | undefined, works: { url: string }[], origin?: string): string {
+  const url = String(avatar ?? '').trim();
+  if (!url) return '';
+  if (url.startsWith('/') && !url.startsWith('//')) return url;
+  const host = (u: string) => { try { return new URL(u).host; } catch { return ''; } };
+  const h = host(url);
+  if (!h) return '';
+  if (origin && h === host(origin)) return url;
+  return h === 'img.artlink.cc' || works.some((w) => host(w.url) === h) ? url : '';
+}
+
+// ── 쪽에서 바로 고치기 ──────────────────────────────────────────────────────
+/** 그 쪽에 실린 작품들 — 미리보기 쪽 위 [작품 정보]. 실린 순서대로 */
+export function pageWorks<T extends { id: number }>(page: Pick<PortfolioPage, 'workIds'>, works: T[]): T[] {
+  const byId = new Map(works.map((w) => [w.id, w] as const));
+  return (page.workIds ?? []).map((id) => byId.get(id)).filter((w): w is T => !!w);
 }
 
 // ── 미리보기 크기 ──────────────────────────────────────────────────────────

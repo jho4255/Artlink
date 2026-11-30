@@ -21,14 +21,16 @@
 import { thumbUrl } from '@/components/shared/Thumb';
 import { esc, proxied, safeName, triggerDownload } from '@/lib/operationPdf';
 import { prefetchImages, recoverFailed } from '@/lib/imageFetch';
-import { resolvePalette, bestTextKey, isBgKey, isTextKey, isAccentKey, mixHex } from '@/lib/portfolioColors';
+import { resolvePalette, bestTextKey, contrast, isBgKey, isTextKey, isAccentKey, mixHex } from '@/lib/portfolioColors';
 import {
-  artworkTitle, careerLineText, displayYear, hasTitle,
+  artworkTitle, displayYear, hasCaption, hasTitle,
   groupBySeries, normalizeCareer, priceLabel, statusLabel,
 } from '@/lib/artwork';
 import { artworkFacts } from '@/lib/artworkAnalysis';
+import { countLines, faceOfStack, flowText, proseHeight, textWidth, type FlowChunk, type FlowStyle, type TextStyle } from './portfolioMetrics';
+import { WORKS_PER_PAGE, balancedSplit, planRecipe, recipeKey, type Composition, type RecipeKey, type WorksLayout } from './portfolioRecipes';
 import QRCode from 'qrcode';
-import type { CareerKey, PortfolioImage, PublicPortfolio, SeriesInfo } from '@/types';
+import type { CareerEntry, CareerKey, PortfolioImage, PublicPortfolio, SeriesInfo } from '@/types';
 
 export type PortfolioThemeId = 'gallery' | 'studio' | 'story' | 'archive';
 
@@ -61,6 +63,9 @@ export interface PortfolioTheme {
 import { SANS, SERIF, FONT_PRESETS, FONT_BY_KEY, PORTFOLIO_FONT_HREF, type FontKey, type FontPreset } from './portfolioFonts';
 export { FONT_PRESETS, PORTFOLIO_FONT_HREF };
 export type { FontKey, FontPreset };
+// 배치의 이름·정원·나누기는 `portfolioRecipes.ts`(순수 규칙)에 있다. 이름은 그대로 다시 내보낸다.
+export { WORKS_PER_PAGE, balancedSplit };
+export type { Composition, WorksLayout };
 
 export const PORTFOLIO_THEMES: PortfolioTheme[] = [
   {
@@ -120,17 +125,15 @@ export type Density = 1 | 2 | 4;
  * 포트폴리오는 작가가 자기 작업을 설명하는 문서다. 거기서 작가가 쓴 글을 2줄에 맞춰 잘라내고
  * `…` 를 붙이는 건 **말이 안 된다** — 문장 한가운데서 끊긴 설명은 없느니만 못하다.
  * 지면이 모자라면 자르는 게 아니라 **뒤 「〇〇 이야기」 장으로 잇는다**(넘침 없이 전문 노출).
- * 그래서 설명은 **한 장에 작품 한 점**인 구성(1점 크게·뮤지엄 라벨)에서만 싣는다 —
- * 격자에서 4점의 설명을 각각 뒤로 이으면 책이 글 페이지로 뒤덮인다.
+ *
+ * **기본은 '싣는다'** (2026-11-30 사용자 결정 — "작품 설명은 쓴 작가에게 처음부터 켠다"). 예전 기본은 '싣지 않음' 이라
+ * 설명을 쓴 작가 17명의 149점이 말없이 빠졌고, 켜도 알아서 배치에서는 47점만 실렸다(시리즈 여는 쪽·크게+작게·격자가 떨어뜨렸다).
+ * 지금 알아서 배치는 설명이 있는 작품을 **설명을 실을 수 있는 구성**에만 놓는다(한 점 · 두 점 줄 · 시리즈 여는 쪽 — `portfolioRecipes.ts`).
+ * 손으로 고른 배치에서는 한 장에 한 점인 것(1점 크게 · 작품+설명)만 싣는다 — 격자에서 4점의 설명을 각각 뒤로 이으면 책이 글 쪽으로 뒤덮인다.
+ * ⚠️ 디자인 카드는 이 값을 건드리지 않는다(용지와 같다) — 카드를 누를 때마다 설명이 켜졌다 꺼졌다 하면 안 된다.
  */
 export type DescDepth = 'none' | 'full';
-/**
- * 작품 페이지 레이아웃(도록 스타일).
- *   hero:대형 단독 / label:뮤지엄 라벨(작품+옆 캡션) / full:전면 /
- *   feature:1점 크게 + 2점 작게(비대칭) / duo:2점 / grid:4점 / index:6점
- */
-export type WorksLayout = 'hero' | 'label' | 'full' | 'feature' | 'duo' | 'grid' | 'index';
-/** 작품 캡션(글) 배치 — below: 이미지 아래 가운데 / left: 아래 왼쪽 정렬 / minimal: 제목만 */
+/** 작품 캡션(글) 배치 — left: 작품의 왼쪽 끝에 맞춤(기본) / below: 가운데 / minimal: 여러 점 쪽에서 제목만 */
 export type WorksCaption = 'below' | 'left' | 'minimal';
 /** 본문(산문) 정렬 — 작가노트·약력·시리즈 소개 등 읽는 글 전체 */
 export type ProseAlign = 'justify' | 'left' | 'right';
@@ -167,7 +170,9 @@ export type CoverLayout =
   // 색
   | 'accentField' | 'colorBand' | 'split'
   // 미니멀
-  | 'ruleFrame';
+  | 'ruleFrame'
+  // 디자인의 표지 — 그 디자인 카드와 한 벌이다(고르는 15종과 따로 센다, `DESIGN_COVERS`)
+  | 'quiet' | 'headline' | 'bleed' | 'lookbook' | 'collage';
 export interface PdfDesign {
   /** 색 — 배경/글자/강조를 따로(키). sub·line 은 자동 도출(lib/portfolioColors) */
   bg: string;
@@ -184,7 +189,7 @@ export interface PdfDesign {
   /** 작품 캡션(글) 배치 */
   worksCaption: WorksCaption;
   // ── 표지(디자인 레이아웃) ──
-  /** 레이아웃 = 표지의 구성(위치·크기·관계). 6종 중 하나. */
+  /** 레이아웃 = 표지의 구성(위치·크기·관계). 고르는 15종 또는 디자인의 표지 다섯. */
   coverLayout: CoverLayout;
   // 글 요소 표시/숨김 — 세팅 메뉴에서 뺐다. 기본 전부 표시, **미리보기 표지에서 인라인으로** 끈다.
   coverEyebrow: boolean;   // "ARTWORK PORTFOLIO" 머리말
@@ -244,18 +249,21 @@ export interface PdfDesign {
   contact: ContactShow;
   // ── 아트디렉션 ────────────────────────────────────────────────────
   /**
-   * 자동 편집(아트디렉션) 여부.
+   * 알아서 배치 여부.
    *
-   * `true` 면 **작품 배치를 페이지마다 시스템이 정한다** — `worksLayout` 은 무시된다.
-   * 작품 수·시리즈 길이·비율에 맞춰 대형/비대칭/격자를 섞어 리듬을 만든다(`planWorkPages`).
-   * 표지·색·글꼴·판형은 그대로 사용자 값(방향이 정한 값)을 쓴다.
+   * `true` 면 **작품 배치를 쪽마다 시스템이 정한다** — `worksLayout` 은 무시된다.
+   * 고른 디자인(`direction`)의 레시피가 작품 수·비율·설명에 맞춰 나눈다(`portfolioRecipes.ts`).
+   * 표지·색·글꼴·용지는 그대로 사용자 값(디자인이 정한 값)을 쓴다.
    *
    * ⚠️ **저장된 옛 설정을 함부로 auto 로 켜지 말 것.** 이미 `worksLayout`/`coverLayout` 을
    *    고른 사람은 그게 의도다 — `normalizePdfDesign` 이 "저장값이 있으면 false" 로 눕힌다.
    *    새로 만드는 사람에게만 기본 true 다.
    */
   auto: boolean;
-  /** 고른 디자인 방향 키(lib/portfolioDirection). 화면 표시용 — 엔진은 안 본다. */
+  /**
+   * 고른 디자인의 키(`lib/portfolioDirection`) — **속지의 배치**(`portfolioRecipes.ts`)를 이게 정한다(2026-11-30).
+   * 예전엔 화면 표시용이라 여섯 디자인의 속지가 모두 같았다. 색·표지를 직접 바꿔도 이 값은 남는다(속지는 그 디자인이다).
+   */
   direction: string | null;
 }
 
@@ -285,6 +293,7 @@ export function normalizePdfDesign(raw: unknown): PdfDesign {
     'serifCenter', 'stacked', 'nameplate',
     'bandTop', 'bandBottom', 'matted', 'fullTint', 'squareHero', 'side',
     'grid2x2', 'mosaic', 'accentField', 'colorBand', 'split', 'ruleFrame',
+    'quiet', 'headline', 'bleed', 'lookbook', 'collage',
   ] as const;
   // 없어진 표지 키 → **같은 그룹에서 가장 가까운 현행 표지**.
   // ⚠️ 기본값(bandTop)으로 떨어뜨리지 말 것 — 고른 사람 입장에서 '사진 없는 타이포 표지'가
@@ -320,9 +329,9 @@ export function normalizePdfDesign(raw: unknown): PdfDesign {
     // 작품 레이아웃 — 명시값 없으면 hero(대형 단독). 옛 density(1/2/4) → hero/duo/grid 마이그레이션.
     worksLayout: inList(['hero', 'label', 'full', 'feature', 'duo', 'grid', 'index'] as const, o.worksLayout) ? o.worksLayout
       : (o.density === 1 ? 'hero' : o.density === 4 ? 'grid' : o.density === 2 ? 'duo' : 'hero'),
-    // 옛 '짧게(short)' 는 **전체로 올린다** — 잘린 글을 그대로 두느니 전문을 싣는 게 낫다
-    desc: o.desc === 'full' || o.desc === 'short' ? 'full' : 'none',
-    worksCaption: (['below', 'left', 'minimal'] as const).includes(o.worksCaption) ? o.worksCaption : 'below',
+    // 기본은 싣는다(2026-11-30). 끈 사람('none')만 끈 채로 — 옛 '짧게(short)' 는 전체다(잘린 글을 그대로 두느니 전문을 싣는 게 낫다)
+    desc: o.desc === 'none' ? 'none' : 'full',
+    worksCaption: (['below', 'left', 'minimal'] as const).includes(o.worksCaption) ? o.worksCaption : 'left',
     coverLayout,
     coverEyebrow: o.coverEyebrow !== false,
     coverEyebrowText: typeof o.coverEyebrowText === 'string' ? o.coverEyebrowText : null,
@@ -382,15 +391,15 @@ export function applyDesign(theme: PortfolioTheme, design?: PdfDesign | null): P
   const fp = FONT_BY_KEY[d.font] ?? FONT_BY_KEY['myeongjo'];
   return { ...theme, ...colors, page, worksPerPage: WORKS_PER_PAGE[d.worksLayout], display: fp.title, bodyFont: fp.body, titleSerif: fp.serif, proseAlign: d.proseAlign };
 }
-/** 작품 레이아웃별 한 페이지 작품 수 */
-export const WORKS_PER_PAGE: Record<WorksLayout, number> = { hero: 1, label: 1, full: 1, feature: 3, duo: 2, grid: 4, index: 6 };
 
 // ── 입력 데이터 ──
 export interface PortfolioBookData {
   user: {
     name: string; nickname?: string | null; email?: string | null; phone?: string | null; instagramUrl?: string | null;
-    /** 프로필 사진 — 작가노트·마지막 장에 실린다(`design.artistPhoto`). 없으면 그 자리를 안 만든다 */
+    /** 프로필 사진 — 작가노트 또는 연락처에 **한 번** 실린다(`photoPlacement`). 없으면 그 자리를 안 만든다 */
     avatar?: string | null;
+    /** 프로필 사진이 있지만 우리 저장소의 것이 아니라(카카오 등) 실을 수 없다 — 화면 안내용, 엔진은 보지 않는다(`portfolioMaker.ts printableAvatar`) */
+    avatarExternal?: boolean;
   };
   /**
    * 작가 홈페이지 주소(절대 URL, 예 `https://artlink.cc/@kiiryang`). 마지막 장의 QR·주소 줄이 쓴다.
@@ -403,6 +412,11 @@ export interface PortfolioBookData {
   career?: PublicPortfolio['career'];
   seriesInfo?: SeriesInfo[] | null;
   images: PortfolioImage[];
+  /**
+   * 홈페이지 첫 화면의 대표작(`designConfig.heroImageId`, 웹 전용 키라 `PdfDesign` 에는 없다) — 표지 사진을 자동으로 고를 때 먼저 본다.
+   * 부르는 쪽이 넘긴다(없으면 첫 작품).
+   */
+  heroImageId?: number | null;
   /** 표지에 찍히는 연도 (미지정 시 올해) */
   year?: string;
   /**
@@ -424,12 +438,14 @@ export interface PortfolioPage {
    * 페이지 HTML 을 다시 파싱해 알아내는 건 못 미덥다(빌더가 아는 사실을 그대로 넘긴다).
    */
   kind?: 'cover' | 'prose' | 'works' | 'index' | 'cv' | 'contact';
+  /** 이 쪽 **아래에 연락처가 실렸다**(약력 쪽 — 연락처만 있는 빈 장을 만들지 않는다, 2026-11-30) */
+  contact?: true;
   /** 작가노트 쪽이다(kind 는 다른 글 쪽과 같은 'prose') — 꾸미기의 [약력] 탭이 미리보기를 이 쪽으로 데려간다 */
   part?: 'statement';
   /** 이 장에 실린 작품 수 (kind==='works' 또는 시리즈 여는 장) */
   works?: number;
   /** 쓰인 배치 이름 (kind==='works') */
-  composition?: WorksLayout;
+  composition?: Composition;
   /** 이 장에 실린 작품 id — 마지막 '작품 목록'이 쪽번호를 찾는 데 쓴다 */
   workIds?: number[];
 }
@@ -449,9 +465,6 @@ function igLabel(url?: string | null): string {
   return m ? `@${m[1]}` : url;
 }
 
-const contactList = (u: PortfolioBookData['user']) =>
-  [u.email, u.phone, igLabel(u.instagramUrl)].map((s) => String(s ?? '').trim()).filter(Boolean);
-
 /**
  * 문서에 찍는 이름 — **실명이 기본**, 닉네임을 고르면 닉네임(없으면 실명).
  * 표지·러닝 머리말·CV·마지막 장·파일 이름이 전부 이 함수 하나를 본다 — 한 곳만 `displayName` 으로 남으면 표지와 마지막 장의 이름이 달라진다.
@@ -467,59 +480,61 @@ let nameSource: NameSource = 'real';
 const bookName = (data: PortfolioBookData) => portfolioName(data.user, nameSource);
 
 export type ContactKey = keyof ContactShow;
-export interface ContactRow { key: ContactKey; label: string; value: string }
+export interface ContactRow {
+  key: ContactKey; label: string; value: string;
+  /** 눌렀을 때 갈 곳 — PDF 에서 눌리는 링크가 된다(이메일·인스타그램·홈페이지). 전화번호는 글자로만 */
+  href?: string;
+}
+/** 인스타 주소 — 전체 주소면 그대로, 아이디만 적었으면 주소로 */
+function igHref(url?: string | null): string {
+  const t = String(url ?? '').trim();
+  if (/^https?:\/\//i.test(t)) return t;
+  const handle = t.replace(/^@/, '').replace(/^(www\.)?instagram\.com\//i, '').split(/[/?#]/)[0]!;
+  return /^[\w.]+$/.test(handle) ? `https://instagram.com/${handle}` : '';
+}
 /**
- * 마지막 장에 적을 수 있는 연락처 — **값이 있는 것만**, 지면에 놓이는 순서대로.
- * 화면(꾸미기의 [이름·연락처]·저장 창의 '이렇게 실립니다')과 마지막 장이 같은 목록을 본다 — 따로 만들면 화면이 말한 것과 다른 것이 찍힌다.
+ * 실을 수 있는 연락처 — **값이 있는 것만**, 지면에 놓이는 순서대로.
+ * 화면(꾸미기의 [이름·연락처]·저장 창의 '이렇게 실립니다')과 지면이 같은 목록을 본다 — 따로 만들면 화면이 말한 것과 다른 것이 찍힌다.
  */
 export function contactRows(data: Pick<PortfolioBookData, 'user' | 'homepageUrl'>): ContactRow[] {
+  const email = String(data.user.email ?? '').trim();
+  const home = String(data.homepageUrl ?? '').trim();
   const rows: ContactRow[] = [
-    { key: 'email', label: 'E-mail', value: String(data.user.email ?? '').trim() },
-    { key: 'phone', label: 'Phone', value: String(data.user.phone ?? '').trim() },
-    { key: 'instagram', label: 'Instagram', value: igLabel(data.user.instagramUrl).trim() },
-    { key: 'web', label: 'Web', value: String(data.homepageUrl ?? '').trim().replace(/^https?:\/\//, '') },
+    { key: 'email', label: '이메일', value: email, href: email ? `mailto:${email}` : undefined },
+    { key: 'phone', label: '전화', value: String(data.user.phone ?? '').trim() },
+    { key: 'instagram', label: '인스타그램', value: igLabel(data.user.instagramUrl).trim(), href: igHref(data.user.instagramUrl) || undefined },
+    { key: 'web', label: '홈페이지', value: home.replace(/^https?:\/\//, ''), href: /^https?:\/\//i.test(home) ? home : undefined },
   ];
   return rows.filter((r) => r.value);
 }
 /** 실제로 찍히는 줄 — 값이 있고 켜 둔 것 */
 const printedContact = (data: PortfolioBookData, design: PdfDesign) => contactRows(data).filter((r) => design.contact[r.key]);
 /**
- * 마지막 장을 만드는가 — 적을 연락처도 프로필 사진도 없으면 만들지 않는다.
- * 전부 끈 작가에게 이름만 한가운데 뜬 장을 붙이면 그게 '거의 빈 장'이다(규칙 54 의 실측 지표가 잡던 것).
+ * 연락처를 싣는가(약력 쪽 아래 또는 따로 한 장). 적을 것이 하나도 없으면 싣지 않는다 —
+ * 전부 끈 작가에게 이름만 뜬 장을 붙이면 그게 '거의 빈 장'이다(규칙 54 의 실측 지표가 잡던 것).
  */
 export function hasContactPage(data: PortfolioBookData, design: PdfDesign): boolean {
-  return printedContact(data, design).length > 0 || (design.contactPhoto && !!String(data.user.avatar ?? '').trim());
+  return printedContact(data, design).length > 0;
 }
-
-// ── 긴 글 나누기 ──
-// 페이지가 고정 크기라 글이 길면 **넘치는 만큼 그대로 잘려 나간다**(표시도 없이).
-// 실서버에 작가노트 3,316자짜리 작가가 있었고, 4개 포맷 전부에서 최대 1,154px가 잘리고 있었다.
-// 빌더가 DOM 없는 순수 함수라 실측이 불가능하므로 **넉넉하게 추정**한다 — 남는 건 괜찮고 넘치면 글이 사라진다.
-
-/** 한글은 글자 하나가 거의 1em을 먹는다. 라틴/공백이 섞이면 더 좁아지므로 이 값이면 보수적이다. */
-const CHAR_W_RATIO = 0.95;
 
 /**
- * 산문 한 줄의 **글자 수 상한** (2026-09-13).
- *
- * 줄이 길면 눈이 다음 줄 첫머리를 못 찾는다. 본문 폭을 그대로 쓰면 A4 세로에서 한 줄이 63자,
- * 가로 판형에서는 **69자**까지 간다(실측). 한글 산문은 **35~45자**가 읽기 좋고, 인쇄물의
- * 오랜 관례도 그 근처다. ⚠️ 상한은 **폭이 아니라 글자 수**로 둔다 — 판형·글꼴 크기가 달라져도
- * 읽는 조건이 같아야 한다.
- * ⚠️ 재는 폭(`colW`)과 그리는 폭(`max-width`)이 **같아야** 한다. 다르면 높이 추정이 틀려
- * 글이 조용히 잘린다(§19).
+ * 프로필 사진을 어디에 싣는가 — **책에 한 번만** (2026-11-30). 예전엔 작가노트와 마지막 장에 같은 사진이 두 번 나왔다(15권).
+ * 작가노트에 실리면 연락처 쪽에는 싣지 않는다. 화면([약력]·[이름·연락처] 탭)도 같은 판정을 보고 "작가노트 쪽에 실려 있어요" 라고 말한다.
  */
-const PROSE_MAX_CHARS = 46;
-const proseColW = (fontPx: number, contentW: number) =>
-  Math.min(contentW, Math.round(fontPx * CHAR_W_RATIO * PROSE_MAX_CHARS));
-
-/** 문단 하나의 높이 추정 (줄바꿈 포함) */
-export function estimateParaH(text: string, fontPx: number, lineH: number, colW: number, gap: number): number {
-  const perLine = Math.max(1, Math.floor(colW / (fontPx * CHAR_W_RATIO)));
-  const lines = text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
-  return lines * lineH + gap;
+export function photoPlacement(
+  data: Pick<PortfolioBookData, 'user' | 'statement'>, design: Pick<PdfDesign, 'artistPhoto' | 'contactPhoto' | 'cvShow'>,
+): { statement: boolean; contact: boolean } {
+  const has = !!String(data.user.avatar ?? '').trim();
+  const statement = has && design.artistPhoto && design.cvShow.statement && !!String(data.statement ?? '').trim();
+  return { statement, contact: has && design.contactPhoto && !statement };
 }
 
+// ── 글 ──
+// 페이지가 고정 크기라 글이 길면 **넘치는 만큼 그대로 잘려 나간다**(표시도 없이).
+// 빌더가 DOM 없는 순수 함수라 실측이 불가능하다 → 글꼴의 실제 폭 표로 줄바꿈을 흉내 낸다(`portfolioMetrics.ts`).
+// 예전엔 '한 글자 = 0.95em' 으로 어림해 쪽을 42~64% 만 채우고 문장 중간에서 넘겼다(2026-11-30 실측).
+
+const tx = (v?: string | null) => String(v ?? '').trim();
 /** 목록으로 보이는 줄 — "2024 개인전 …" 처럼 연도로 시작한다 */
 const YEAR_LINE = /^\s*(?:19|20)\d{2}\s*[.\-–~/년]?/;
 
@@ -537,8 +552,8 @@ const YEAR_LINE = /^\s*(?:19|20)\d{2}\s*[.\-–~/년]?/;
  * 연도로 시작하는 줄이 많거나 줄이 짧으면 **목록**(학력·전시 이력을 줄 나눠 적은 것)이라
  * 그대로 두고, 아니면 **산문**이라 이어 붙인다.
  *
- * ⚠️ **높이 추정과 렌더가 같은 문자열을 봐야 한다**(§19). 그래서 이 함수는 그리기 직전이 아니라
- *    **문단으로 쪼개기 전에** 통과시킨다 — 한쪽만 고치면 추정이 틀려 글이 조용히 잘린다.
+ * ⚠️ **높이 계산과 렌더가 같은 문자열을 봐야 한다**(§19). 그래서 이 함수는 그리기 직전이 아니라
+ *    **문단으로 쪼개기 전에** 통과시킨다 — 한쪽만 고치면 계산이 틀려 글이 조용히 잘린다.
  * ⚠️ 저장된 원문은 건드리지 않는다. 화면(공개 홈페이지)은 작가가 친 그대로 보여준다 —
  *    여기서 합치는 건 **인쇄 지면**에서 한 단어짜리 행을 막기 위해서다.
  */
@@ -556,96 +571,10 @@ export function proseText(text: string | null | undefined): string {
     .filter(Boolean)
     .join('\n\n');
 }
+/** 글 → 문단들 */
+const toParas = (text: string | null | undefined): string[] => proseText(text).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
 
-/**
- * **마지막 장에 두세 줄만 남는 것을 막는다** (2026-09-13).
- *
- * 나누는 함수들은 앞 장을 꽉 채우고 남은 걸 뒤로 넘긴다. 그래서 딱 몇 줄이 넘치면
- * 그 몇 줄만 든 장이 생긴다 — 실측(실서버 작가 5명): `CV (계속)` 이 지면의 **30% · 30% · 17%**,
- * `약력 (계속)` 이 **16%**. 보는 사람에게 이건 부주의로 읽힌다.
- *
- * 쪽수를 **늘리지 않으면서** 고르게 펴는 방법은 하나다 — 같은 쪽수를 유지하는 **가장 작은 용량**을
- * 찾는 것. 용량을 줄이면 앞 장이 덜 담고 그만큼 뒤로 밀려, 마지막 장이 채워진다.
- * 용량↓ ⇒ 쪽수↑ 는 단조라 이분탐색이 된다(순수 문자열 계산이라 열 번 돌려도 공짜다).
- */
-function evenPages<T>(make: (capScale: number) => T[]): T[] {
-  const full = make(1);
-  if (full.length <= 1) return full;
-  const n = full.length;
-  let lo = 0.4, hi = 1;                       // hi 는 늘 n 장. lo 는 n 장보다 많을 수 있다.
-  if (make(lo).length === n) return make(lo);  // 더 줄여도 안 늘어나면 제일 고른 쪽
-  for (let i = 0; i < 8; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (make(mid).length === n) hi = mid; else lo = mid;
-  }
-  return make(hi);
-}
-
-/**
- * 문단들을 페이지 용량에 맞춰 나눈다.
- * 한 문단이 통째로 한 페이지보다 크면 그 문단은 줄 단위로 쪼갠다(안 그러면 영원히 안 들어간다).
- */
-export function splitParagraphs(
-  paras: string[], firstCap: number, restCap: number,
-  fontPx: number, lineH: number, colW: number, gap: number,
-): string[][] {
-  const perLine = Math.max(1, Math.floor(colW / (fontPx * CHAR_W_RATIO)));
-  const pages: string[][] = [];
-  let cur: string[] = [];
-  let used = 0;
-  let cap = firstCap;
-  const flush = () => { if (cur.length) { pages.push(cur); cur = []; } used = 0; cap = restCap; };
-
-  /**
-   * 문단에서 `maxLines` 줄만큼 떼어낸다.
-   *
-   * ⚠️ 문단 안의 `\n` 은 화면에서 `<br/>` 로 그대로 줄을 바꾼다. 그래서 **글자 수로만 자르면 안 된다** —
-   * 빈 줄 없이 줄바꿈만 여러 번 쓴 약력(작가들이 흔히 이렇게 쓴다)에서 떼어낸 조각의 실제 줄 수가
-   * 예상보다 훨씬 많아져 마지막 장이 100px 넘게 넘쳤다(실측). 줄 단위로 세어가며 떼어낸다.
-   */
-  const takeLines = (text: string, maxLines: number): { head: string; rest: string } => {
-    const src = text.split('\n');
-    const head: string[] = [];
-    let lines = 0;
-    for (let i = 0; i < src.length; i++) {
-      const need = Math.max(1, Math.ceil(src[i]!.length / perLine));
-      if (lines + need <= maxLines) { head.push(src[i]!); lines += need; continue; }
-      // 이 줄은 일부만 들어간다 — 가능하면 공백에서 끊어 단어가 갈라지지 않게
-      const room = maxLines - lines;
-      if (room > 0) {
-        const cut = room * perLine;
-        const sp = src[i]!.slice(0, cut).lastIndexOf(' ');
-        const at = sp > cut * 0.6 ? sp : cut;
-        head.push(src[i]!.slice(0, at).trimEnd());
-        src[i] = src[i]!.slice(at).trimStart();
-      }
-      return { head: head.join('\n'), rest: src.slice(i).join('\n') };
-    }
-    return { head: head.join('\n'), rest: '' };
-  };
-
-  for (const raw of paras) {
-    let text = raw;
-    while (text) {
-      const h = estimateParaH(text, fontPx, lineH, colW, gap);
-      if (used + h <= cap) { cur.push(text); used += h; break; }
-      // 남은 공간에 들어갈 만큼만 잘라 넣는다
-      const room = cap - used - gap;
-      const fitLines = Math.floor(room / lineH);
-      if (fitLines >= 2) {
-        const { head, rest } = takeLines(text, fitLines);
-        if (head) cur.push(head);
-        text = rest;
-      }
-      flush();
-      if (fitLines < 2 && used === 0 && cap <= gap) break; // 안전장치 (용량이 비정상)
-    }
-  }
-  flush();
-  return pages.length ? pages : [[]];
-}
-
-
+// ── 이미지 ──
 /**
  * 작품 이미지 태그.
  *
@@ -653,13 +582,15 @@ export function splitParagraphs(
  * 그래서 여기서 `object-fit`을 강제로 `contain`으로 고정한다 — 호출부가 `cover`/`fill`을 적어도 무시된다.
  * (표지를 예쁘게 만들려다 `cover`로 깔아 그림이 잘린 적이 있다. 실수로도 못 하게 막는다.
  *  회귀 방지 테스트: `portfolioFormats.test.ts` — 모든 페이지 HTML에 cover/fill이 없어야 통과)
- * 크기는 반드시 `max-width`/`max-height`로만 주고, `width`/`height`를 함께 못 박지 말 것.
+ * ⚠️⚠️ 크기는 `max-*`(또는 `min-width`)로만 주고 **`width`·`height` 를 함께 못 박지 말 것** — html2canvas 1.4.1 은 `object-fit` 을 모른다.
+ *    두 변을 다 못 박으면 PDF 에서 그림이 **실제로 늘어난다**(화면에서는 contain 이라 멀쩡해 보인다).
  */
 /**
  * 이미지 주소 결정 방식. `buildPortfolioPages`가 시작할 때 정하고 그 **동기 실행 동안만** 유효하다.
- *  - 'display'(미리보기): 원본 주소를 그대로 쓴다. 화면에 그리는 것뿐이라 프록시가 필요 없다.
+ *  - 'display'(크게 보기): 원본 주소를 그대로 쓴다. 화면에 그리는 것뿐이라 프록시가 필요 없다.
  *    예전엔 미리보기도 프록시를 태웠는데, 페이지 수만큼 백엔드 왕복이 생기고
  *    프록시가 설정 안 된 환경에서는 **사진이 통째로 깨졌다**(로컬에서 실서버 데이터 볼 때).
+ *  - 'preview'(미리보기): 800px 썸네일.
  *  - 'pdf': prefetch가 만들어 둔 blob(동일 출처 → canvas taint 없음), 없으면 프록시로 폴백.
  */
 let imgMode: 'display' | 'pdf' | 'preview' = 'display';
@@ -667,18 +598,30 @@ let imgMode: 'display' | 'pdf' | 'preview' = 'display';
  * 미리보기용 주소 — 작품 격자와 같은 800px 썸네일(t800). 제작 화면이 탭을 열 때마다 원본을 전부 받고 있었다
  * (실측 2026-10-02: 실제 작가 8점 5.7MB · 30점 23.5MB). 썸네일이 없는 파일은 화면이 `data-full`(원본)로 되돌린다
  * — `<img onerror>` 를 문자열에 심지 않는다(CSP·dangerouslySetInnerHTML). 받는 쪽은 `portfolio-maker/ScaledPage.tsx`.
- * data:/blob: 주소(목업의 회색 자리표시)는 그대로 둔다 — 경로를 끼워 넣으면 깨진다.
+ * data:/blob: 주소(목업의 자리표시)는 그대로 둔다 — 경로를 끼워 넣으면 깨진다.
  */
 const previewSrc = (url: string) => (/^(data|blob):/i.test(url) ? url : thumbUrl(url, 'grid'));
-// 표지 이미지 채움 비율(0.6~1.0) — 표지 렌더 동안만 설정, 끝나면 1로 복원. heroBox/gridCell/cImg(표지 전용)만 참조.
+/** 썸네일의 긴 변(px) — 백엔드 `THUMB_GRID.size` */
+const THUMB_LONG = 800;
+/** 이번 문서의 사진 원본 크기(url → 폭·높이) — `buildPortfolioPages` 가 시작할 때 채우고 그 동기 실행 동안만 유효 */
+let naturals = new Map<string, { w: number; h: number }>();
+// 표지 이미지 채움 비율(0.6~1.0) — 표지 렌더 동안만 설정, 끝나면 1로 복원. 표지 전용 도우미만 참조.
 let coverImgScale = 1;
 
 const img = (url: string, style: string) => {
   // 미리보기 — 썸네일 + 원본 주소(폴백용). 배치는 같은 함수가 정하므로 PDF 와 **사진 주소만** 다르다(테스트가 고정한다)
   if (imgMode === 'preview') {
     const thumb = previewSrc(url);
+    if (thumb === url) return `<img src="${esc(url)}" loading="lazy" decoding="async" style="${style};object-fit:contain"/>`;
+    // ⚠️⚠️ 썸네일의 크기는 원본이 아니다 — `max-width` 로만 크기를 주므로 800px 보다 큰 자리에서는 썸네일이 제 크기에서 멈춘다.
+    //    그래서 화면의 작품이 PDF 보다 작았다(한 점 쪽의 작품 넓이 중앙값 화면 36% ↔ PDF 49%, 238쪽 중 89쪽이 80% 미만 — 2026-11-30 실측).
+    //    `srcset`·`sizes` 로 '원본 폭만 한 그림'이라고 알려 주면 브라우저가 썸네일을 원본과 같은 크기로 놓는다.
+    const n = naturals.get(url);
+    const w = n ? n.w : 2000;
+    const tw = n ? Math.max(1, Math.round(n.w * Math.min(1, THUMB_LONG / Math.max(n.w, n.h)))) : THUMB_LONG;
+    const set = /[\s,]/.test(thumb) ? '' : ` srcset="${esc(thumb)} ${tw}w" sizes="${w}px"`;
     // loading="lazy" — 화면에 가까워진 쪽의 사진만 받는다(작품 150점짜리 문서도 처음엔 몇 장만 받는다)
-    return `<img src="${esc(thumb)}"${thumb !== url ? ` data-full="${esc(url)}"` : ''} loading="lazy" decoding="async" style="${style};object-fit:contain"/>`;
+    return `<img src="${esc(thumb)}" data-full="${esc(url)}"${set} loading="lazy" decoding="async" style="${style};object-fit:contain"/>`;
   }
   const pdf = imgMode === 'pdf';
   // ⚠️ 미리보기에는 crossorigin을 붙이면 안 된다.
@@ -690,6 +633,15 @@ const img = (url: string, style: string) => {
   return `<img src="${esc(pdf ? proxied(url) : url)}"${pdf ? ' crossorigin="anonymous"' : ''} style="${style};object-fit:contain"/>`;
 };
 
+/**
+ * 프로필 사진 — **자르지 않는다**(2026-11-30). 예전엔 3:4 로 잘라 채워서, 로고를 올린 작가는 글자가 잘렸다.
+ * 썸네일을 쓰지 않는다(프로필 사진은 작아서 얻을 것이 없고, 옛 파일에는 t800 이 없다).
+ */
+const portrait = (url: string, maxW: number, maxH: number) => {
+  const pdf = imgMode === 'pdf';
+  return `<img src="${esc(pdf ? proxied(url) : url)}"${pdf ? ' crossorigin="anonymous"' : ''} style="display:block;max-width:${maxW}px;max-height:${maxH}px;object-fit:contain"/>`;
+};
+
 // ── 페이지 껍데기 ──
 // 모든 페이지는 정확히 판형 크기의 박스다. 여기서 배경·기본 글꼴·러닝 요소(머리말/꼬리말)를 씌운다.
 interface Chrome {
@@ -699,6 +651,8 @@ interface Chrome {
   bare?: boolean;
   /** 쪽번호를 끄는 페이지(표지) */
   folio?: false;
+  /** 쪽번호를 이만큼 오른쪽에서부터 가운데로(왼쪽이 작품으로 꽉 찬 쪽) */
+  folioLeft?: number;
 }
 
 /**
@@ -711,153 +665,110 @@ interface Chrome {
  *    표지는 1쪽으로 세되 **찍지 않는다**(인쇄 관례).
  */
 const FOLIO = '<!--FOLIO-->';
+/** 약력 마지막 쪽의 연락처 자리 — `buildPortfolioPages` 가 채우거나 지운다(`cvPages`) */
+const TAIL = '<!--TAIL-->';
 
 /**
- * 판형별 본문 영역(패딩). 페이지 안 내용의 세로 크기는 반드시 이 값에서 계산해야 한다 —
- * 상수를 각자 손으로 적었더니 아카이브에서 머리말과 작품이 겹치고, 스토리 전시전경이
- * 하단 연락처 줄을 뚫고 나갔다. 한 곳에서만 정의한다.
+ * 본문 영역(패딩). 페이지 안 내용의 세로 크기는 반드시 이 값에서 계산해야 한다 —
+ * 상수를 각자 손으로 적었더니 머리말과 작품이 겹치고, 본문이 하단 줄을 뚫고 나갔다. 한 곳에서만 정의한다.
  */
 // ⚠️ **여백은 비율이어야 한다 — 상수로 두면 판형을 바꿀 때 작품이 조용히 작아진다.**
-// 예전엔 테마별 픽셀 상수 하나였는데, `applyDesign` 이 판형(page)만 갈아끼우므로 그 값이
+// 예전엔 픽셀 상수 하나였는데, `applyDesign` 이 판형(page)만 갈아끼우므로 그 값이
 // 크기가 다른 지면에 그대로 쓰였다. 상하 224px 은 A4 세로(1414)에서 15.8% 지만
 // 와이드(900)에서는 **24.9%** — 같은 설정인데 지면의 4분의 1이 여백이 된다.
 // 레퍼런스(실제 작가 포트폴리오 5종·작품 319점) 실측 최소여백은 **짧은 변의 6%**(중앙값),
 // 하위 25% 는 재단선까지 나간다. 우리가 넓었고 그만큼 작품이 작았다.
-// 비율의 분모는 **각 테마의 원래 판형**이라 그 판형에서는 기존 픽셀값이 그대로 재현된다(회귀 없음).
-const PAD_RATIO: Record<PortfolioThemeId, { top: number; bottom: number; x: number; refW: number; refH: number }> = {
-  gallery: { top: 76, bottom: 70, x: 96, refW: 1600, refH: 900 },
-  // 하단에 룰 + 러닝 푸터가 앉는다
-  studio: { top: 72, bottom: 96, x: 78, refW: 1414, refH: 1000 },
-  story: { top: 112, bottom: 108, x: 84, refW: 1414, refH: 1000 },
-  // 상단 머리말(runTop + 룰)을 반드시 지나야 한다
-  archive: { top: 132, bottom: 92, x: 82, refW: 1000, refH: 1414 },
-};
-/** 러닝 요소(머리말·꼬리말)가 앉는 자리. 이것도 지면에 비례해야 여백과 함께 움직인다. */
-const runTop = (theme: PortfolioTheme, base: number) =>
-  Math.round(base * (theme.page.h / PAD_RATIO[theme.id].refH));
-/** 러닝 머리말 덩어리의 실제 높이(11.5px 글자 + 아래 여백 + 룰). 글꼴 크기가 고정이라 안 줄어든다. */
-const RUN_H = 27;
+const PAD_BASE = { top: 132, bottom: 92, x: 82, refW: 1000, refH: 1414 };
+/** 러닝 머리말이 앉는 자리. 이것도 지면에 비례해야 여백과 함께 움직인다. */
+const runTop = (theme: PortfolioTheme, base: number) => Math.round(base * (theme.page.h / PAD_BASE.refH));
+/** 러닝 머리말 덩어리의 실제 높이(12.5px 글자 + 아래 여백 + 룰). 글꼴 크기가 고정이라 안 줄어든다. */
+const RUN_H = 31;
 
 /** 판형에 맞춘 본문 여백. 머리말과 겹치지 않도록 위쪽에 바닥을 둔다. */
 const PAD = (theme: PortfolioTheme): { top: number; bottom: number; x: number } => {
-  const r = PAD_RATIO[theme.id];
   const { w, h } = theme.page;
   // 머리말은 고정 높이라 지면이 짧아져도 안 줄어든다 — 비율만 믿으면 겹친다.
-  const floor = runTop(theme, 56) + RUN_H + 14;
+  const floor = runTop(theme, 52) + RUN_H + 14;
   return {
-    top: Math.max(floor, Math.round(r.top * (h / r.refH))),
-    bottom: Math.round(r.bottom * (h / r.refH)),
-    x: Math.round(r.x * (w / r.refW)),
+    top: Math.max(floor, Math.round(PAD_BASE.top * (h / PAD_BASE.refH))),
+    bottom: Math.round(PAD_BASE.bottom * (h / PAD_BASE.refH)),
+    x: Math.round(PAD_BASE.x * (w / PAD_BASE.refW)),
   };
 };
-/** 본문에 실제로 쓸 수 있는 세로 크기 */
+/** 본문에 실제로 쓸 수 있는 세로·가로 크기 */
 const availH = (theme: PortfolioTheme) => { const p = PAD(theme); return theme.page.h - p.top - p.bottom; };
+const availW = (theme: PortfolioTheme) => theme.page.w - PAD(theme).x * 2;
+const isLandscapePaper = (theme: PortfolioTheme) => theme.page.w >= theme.page.h;
 
-// ── 캡션 높이 상수 (전부 실측) ──
-// ⚠️ 지어내지 말 것. 아래 값은 글꼴 6종 전부에서 잰 것이다(capmeasure).
-//   제목 한 줄 21(고딕)~26(명조) · 보조 한 줄 15~17 + 위 여백 5 · 설명 한 줄 20 · 블록 위 여백 18.
-//   예전 상수(제목 28 · 보조 23 · 기본 20)는 실제보다 커서 **그 차이만큼 작품이 작아졌다** —
-//   격자에서 캡션 예약이 한 행의 40% 를 먹었고 실제 캡션은 그 3분의 2였다.
-//   ⚠️ SAFETY(24)는 줄이지 말 것 — 글꼴 버전·기기 편차용 쿠션이라 별개다(CLAUDE.md 19번).
-const CAP_TOP = 18;          // 캡션 블록 위 여백(margin-top)
-const CAP_TITLE_LINE = 27;   // 제목 한 줄 (명조 26 + 1)
-const CAP_META_LINE = 22;    // 보조 한 줄 (17 + 위 여백 5)
-const CAP_DESC_TOP = 8;      // 설명 블록 위 여백
+// ── 글자 ──
+// 크기는 인쇄 크기로 정한다(1px = 0.21mm, A4). 실제 작가 포트폴리오 5권의 본문은 8.5~11.5pt 인데 우리는 글자의 58% 가 8pt 아래였다(2026-11-30 실측).
+//   작가노트·시리즈 소개 17.5px(10.4pt) · 약력 16px(9.5pt) · 작품 설명 15.5px(9.2pt) · 캡션 19 / 14.5px(11.3 / 8.6pt) · 여러 점 쪽 17 / 13.5px · 머리말·쪽번호 12.5px(7.4pt)
+const WRAP = 'word-break:keep-all;overflow-wrap:anywhere';
+const serifTitle = (theme: PortfolioTheme) => theme.titleSerif ?? (theme.display === SERIF);
+const titleWeight = (theme: PortfolioTheme, sans = 600) => (serifTitle(theme) ? 400 : sans);
+const bodyText = (theme: PortfolioTheme, px: number): TextStyle => ({ face: faceOfStack(theme.bodyFont ?? SANS), px });
+const dispText = (theme: PortfolioTheme, px: number, sans = 600): TextStyle => ({ face: faceOfStack(theme.display), px, bold: !serifTitle(theme) && sans >= 600 });
+/** 회색 작은 글자(영문 머리말·쪽 요약) */
+const smallCss = (theme: PortfolioTheme) => `font-size:12.5px;line-height:18px;letter-spacing:0.14em;color:${theme.sub}`;
 
-/** 러닝 머리말 기본 문구 (갤러리 도록이 'CATALOGUE' 로 바꿔 쓰던 시절이 있었다 — 2026-11-24 도록은 전용 조판으로 옮겼다, 규칙 53) */
-const runningHeadDefault = 'PORTFOLIO';
+/** 눌리는 글자 — PDF 에서 링크가 된다. ⚠️ `href` 를 달지 않는다: 미리보기는 버튼 안이라 링크가 들어가면 안 되고, 누르면 메일 창이 열린다.
+ *  내보내는 쪽(`portfolioExport` 는 자리를 재서, `portfolioPrint` 는 속성을 바꿔서)이 진짜 링크로 만든다. */
+const linkTo = (href: string | undefined, inner: string, style = '') =>
+  (href ? `<a data-href="${esc(href)}" style="color:inherit;text-decoration:none;${style}">${inner}</a>` : inner);
 
 function page(theme: PortfolioTheme, data: PortfolioBookData, inner: string, chrome: Chrome = {}): string {
   const { w, h } = theme.page;
-  const shell = (content: string, bg = theme.bg) =>
-    `<div style="position:relative;width:${w}px;height:${h}px;background:${bg};font-family:${theme.bodyFont ?? SANS};color:${theme.ink};overflow:hidden;box-sizing:border-box">${content}</div>`;
+  const shell = (content: string) =>
+    `<div style="position:relative;width:${w}px;height:${h}px;background:${theme.bg};font-family:${theme.bodyFont ?? SANS};color:${theme.ink};overflow:hidden;box-sizing:border-box">${content}</div>`;
 
   const p = PAD(theme);
   const folio = chrome.folio === false ? ''
-    : `<div style="position:absolute;left:0;right:0;bottom:${Math.max(18, Math.round(p.bottom * 0.42))}px;text-align:center;font-size:11px;letter-spacing:0.18em;color:${theme.sub}">${FOLIO}</div>`;
+    : `<div style="position:absolute;left:${chrome.folioLeft ?? 0}px;right:0;bottom:${Math.max(18, Math.round(p.bottom * 0.42))}px;text-align:center;font-size:12.5px;line-height:15px;letter-spacing:0.14em;color:${theme.sub}">${FOLIO}</div>`;
 
   if (chrome.bare) return shell(inner + folio);
 
-  const name = bookName(data);
-  let deco = '';
-  let pad = `padding:${p.top}px ${p.x}px ${p.bottom}px`;
-
-  if (theme.id === 'gallery') {
-    // 무장식. 여백 자체가 이 포맷의 성격이다.
-    deco = chrome.running
-      ? `<div style="position:absolute;top:40px;left:${p.x}px;font-size:12px;letter-spacing:0.26em;color:${theme.sub}">${esc(chrome.running.toUpperCase())}</div>`
-      : '';
-  } else if (theme.id === 'studio') {
-    // 하단 얇은 룰 + 러닝 푸터만. 시리즈 제목은 페이지 '내용'이 직접 그린다(worksPages) —
-    // 머리말 장식에 시리즈명을 넣어두면 시리즈를 안 쓰는 작가에게 **내용 없는 빈 띠**만 남는다.
-    deco = `
-      <div style="position:absolute;left:${p.x}px;right:${p.x}px;bottom:44px">
-        <div style="height:1px;background:${theme.line}"></div>
-        <div style="margin-top:13px;display:flex;justify-content:space-between;align-items:center;
-                    font-size:11.5px;letter-spacing:0.2em;color:${theme.sub}">
-          <span style="display:flex;align-items:center;gap:9px">
-            <span style="display:inline-block;width:9px;height:9px;background:${theme.accent}"></span>
-            <span style="color:${theme.ink};font-weight:700;letter-spacing:0.06em">${esc(name)}</span>
-          </span>
-          <span>${esc((chrome.running || '').toUpperCase())}</span>
-        </div>
+  // 얇은 상단 룰. ⚠️ 머리말 자리도 **여백과 같은 비율로** 내린다. 여백만 비례시키고 이걸 고정하면
+  //    짧은 판형(와이드 900)에서 머리말이 본문 시작선을 넘어 작품과 겹친다.
+  const deco = `
+      <div style="position:absolute;top:${runTop(theme, 52)}px;left:${p.x}px;right:${p.x}px;display:flex;justify-content:space-between;gap:24px;
+                  border-bottom:1px solid ${theme.line};padding-bottom:14px;font-size:12.5px;line-height:16px;letter-spacing:0.14em;color:${theme.sub}">
+        <span style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((chrome.running || 'PORTFOLIO').toUpperCase())}</span>
+        <span style="letter-spacing:0.08em;white-space:nowrap">${esc(bookName(data))}</span>
       </div>`;
-  } else if (theme.id === 'story') {
-    // 좌상단 레드 대시 + 러닝 제목, 하단 연락처 스트립 — 어느 장을 캡처해 공유해도 연락처가 함께 남는다
-    const cs = contactList(data.user);
-    deco = `
-      <div style="position:absolute;top:52px;left:${p.x}px;display:flex;align-items:center;gap:14px">
-        <span style="display:inline-block;width:34px;height:7px;background:${theme.accent}"></span>
-        <span style="font-size:26px;font-weight:800;letter-spacing:-0.01em">${esc(chrome.running || name)}</span>
-      </div>
-      <div style="position:absolute;bottom:0;left:0;width:${w}px;padding:0 ${p.x}px 34px;box-sizing:border-box">
-        <div style="border-top:1px solid ${theme.line};padding-top:16px;display:flex;gap:34px;font-size:14px;color:${theme.sub}">
-          <span style="color:${theme.ink};font-weight:700">${esc(name)}</span>
-          ${cs.map((c) => `<span>${esc(c)}</span>`).join('')}
-        </div>
-      </div>`;
-  } else {
-    // archive — 얇은 상단 룰과 하단 러닝 라인. 문서다운 정숙함.
-    // ⚠️ 머리말 자리도 **여백과 같은 비율로** 내린다. 여백만 비례시키고 이걸 56px 로 두면
-    //    짧은 판형(와이드 900)에서 머리말이 본문 시작선을 넘어 작품과 겹친다.
-    deco = `
-      <div style="position:absolute;top:${runTop(theme, 56)}px;left:${p.x}px;right:${p.x}px;display:flex;justify-content:space-between;
-                  border-bottom:1px solid ${theme.line};padding-bottom:12px;font-size:11.5px;letter-spacing:0.2em;color:${theme.sub}">
-        <span>${esc((chrome.running || runningHeadDefault).toUpperCase())}</span>
-        <span>${esc(name)}</span>
-      </div>`;
-  }
-
-  return shell(`${deco}<div style="position:relative;width:${w}px;height:${h}px;box-sizing:border-box;${pad};display:flex;flex-direction:column">${inner}</div>${folio}`);
+  return shell(`${deco}<div style="position:relative;width:${w}px;height:${h}px;box-sizing:border-box;padding:${p.top}px ${p.x}px ${p.bottom}px;display:flex;flex-direction:column">${inner}</div>${folio}`);
 }
 
-// ── 표지 = 디자인된 레이아웃(20종) ──
+// ── 표지 = 디자인된 레이아웃(고르는 15종 + 디자인의 표지 5) ──
 // ⚠️ 대표작은 어디서도 자르지 않는다(object-fit:contain via img()). 크롭 금지 — 회귀 테스트가 잡는다.
 // 각 레이아웃은 손으로 구성한 '진짜 디자인'이다(위계·균형·여백). 색·글꼴은 theme 토큰이라 자유 재스타일.
 // ⚠️ 실서버 40명 조사 결과: 한줄소개 0명·작가노트 대부분 없음·작품 중앙 8점. 그래서 표지는
 //    **이름 + (선택)대표작/여러작품 + 연도**만으로 아름다워야 한다(태그라인 의존 금지, 있으면 보너스).
-// 안전: 표지는 고정 page(overflow:hidden) 안 absolute라 페이지를 못 넘긴다. 이름은 fitTitle 로 자동 축소,
-//    한 줄 소개는 line-clamp 로 바운드. 회귀는 cover-layout-audit.mjs(전 레이아웃×최악콘텐츠) 로 0 확인.
+// 안전: 표지는 고정 page(overflow:hidden) 안 absolute라 페이지를 못 넘긴다. 이름은 fitTitle 로 자동 축소.
 
 interface CoverArgs {
   name: string; year: string; hero?: string; images: string[]; eyebrow: string;
   showEyebrow: boolean; showYear: boolean; nameAccent: boolean; textScale: number;
   /** `images` 와 나란한 가로/세로 비율(모르면 1) — 여러 작품 표지가 칸을 그림 모양에 맞추는 데 쓴다 */
   aspects: number[];
+  /** `images` 와 나란히, 사진의 비율을 실제로 아는가 */
+  known: boolean[];
+  /** 이 표지의 글꼴·굵기로 잰 이름의 폭을 묻는 데 쓴다 */
+  theme: PortfolioTheme;
   /** 실린 작품의 제작연도 범위("2021–2026"). 없으면 '' */
   yearRange: string;
 }
 
 const EYEBROW = 'ARTWORK PORTFOLIO';
-// 이름 글자 크기를 슬롯 폭에 맞춘다 — basePx 에서 시작해 maxLines 안에 들어올 때까지 줄인다(minPx 하한).
-function fitTitle(name: string, basePx: number, slotW: number, maxLines: number, minPx = 32): number {
+// 이름 글자 크기를 칸에 맞춘다 — basePx 에서 시작해 maxLines 안에 들어올 때까지 줄인다(minPx 하한).
+// ⚠️ 글자 수로 어림하지 말 것 — 영문 이름(글자 폭이 한글의 절반)이 쓸데없이 작아졌다. 글꼴의 실제 폭으로 잰다(`portfolioMetrics`).
+function fitTitle(theme: PortfolioTheme, name: string, basePx: number, slotW: number, maxLines: number, minPx = 32, lsEm = 0): number {
   let px = basePx;
-  while (px > minPx && Math.ceil((name.length * px * 0.98) / Math.max(1, slotW)) > maxLines) px -= 2;
+  while (px > minPx && countLines(name, { ...dispText(theme, px, 800), ls: px * lsEm }, slotW) > maxLines) px -= 2;
   return px;
 }
 // 슬라이더(글자 크기 배율) 적용 후 fit — base·min 을 textScale 로 늘리거나 줄인다. 여전히 폭·줄수로 바운드(안전).
-function ft(v: CoverArgs, base: number, slotW: number, maxLines: number, minPx = 32): number {
-  return fitTitle(v.name, Math.round(base * v.textScale), slotW, maxLines, Math.max(18, Math.round(minPx * v.textScale)));
+function ft(v: CoverArgs, base: number, slotW: number, maxLines: number, minPx = 32, lsEm = 0.1): number {
+  return fitTitle(v.theme, v.name, Math.round(base * v.textScale), slotW, maxLines, Math.max(18, Math.round(minPx * v.textScale)), lsEm);
 }
 // 표지 전용 이미지 — coverImgScale(그림 크기 슬라이더) 반영. body 는 이 헬퍼를 안 쓴다.
 const cImg = (url: string, maxWpct: number, maxHpct: number, extra = '') =>
@@ -868,7 +779,7 @@ const fillImg = (url: string) => img(url, 'max-width:100%;max-height:100%;displa
 const panelBox = (bg: string | undefined, inner: string) =>
   `<div style="width:${Math.round(100 * coverImgScale)}%;height:${Math.round(100 * coverImgScale)}%;display:flex;align-items:center;justify-content:center;${bg ? `background:${bg};` : ''}box-sizing:border-box;overflow:hidden">${inner}</div>`;
 const titleCss = (theme: PortfolioTheme, px: number, color: string, ls: string) =>
-  `font-family:${theme.display};font-size:${px}px;line-height:1.06;font-weight:${theme.titleSerif ? 400 : 800};letter-spacing:${ls};color:${color};word-break:keep-all;overflow-wrap:anywhere`;
+  `font-family:${theme.display};font-size:${px}px;line-height:1.06;font-weight:${titleWeight(theme, 800)};letter-spacing:${ls};color:${color};${WRAP}`;
 const heroBox = (hero: string, x: string, panel?: string) =>
   `<div style="position:absolute;${x};display:flex;align-items:center;justify-content:center;box-sizing:border-box">
      ${panelBox(panel, fillImg(hero))}</div>`;
@@ -910,26 +821,26 @@ const shell = (theme: PortfolioTheme, data: PortfolioBookData, inner: string) =>
 // ── 타이포(이미지 없음) ──
 const coverSerifCenter: CoverRender = (t, d, v) => { const { w } = t.page; const px = ft(v, 92, w - 260, 2);
   return shell(t, d, `<div style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;padding:0 130px;box-sizing:border-box">
-    ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.5em;color:${t.sub}">${esc(v.eyebrow)}</div>` : ''}
+    ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.32em;color:${t.sub}">${esc(v.eyebrow)}</div>` : ''}
     <div style="margin-top:40px;${titleCss(t, px, nc(t, v), '0.1em')};text-align:center">${esc(v.name)}</div>
     <div style="margin:38px auto 0;width:64px;height:2px;background:${t.accent}"></div>
-    ${v.showYear ? `<div style="margin-top:34px;font-size:15px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}
+    ${v.showYear ? `<div style="margin-top:34px;font-size:15px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}
 </div>`); };
 
 const coverStacked: CoverRender = (t, d, v) => { const P = 96, px = ft(v, 118, t.page.w - 2 * P, 2);
   return shell(t, d, `
-    ${v.showEyebrow ? `<div style="position:absolute;left:${P}px;right:${P}px;top:120px;font-size:12px;letter-spacing:0.5em;color:${t.sub}">${esc(v.eyebrow)}</div>` : ''}
+    ${v.showEyebrow ? `<div style="position:absolute;left:${P}px;right:${P}px;top:120px;font-size:13.5px;letter-spacing:0.32em;color:${t.sub}">${esc(v.eyebrow)}</div>` : ''}
     <div style="position:absolute;left:${P}px;right:${P}px;top:46%;transform:translateY(-50%);text-align:center"><div style="${titleCss(t, px, nc(t, v), '0.14em')};text-align:center">${esc(v.name)}</div>
 </div>
-    <div style="position:absolute;left:${P}px;right:${P}px;bottom:120px;display:flex;justify-content:space-between;font-size:13px;letter-spacing:0.34em;color:${t.sub}"><span>SELECTED WORKS${v.yearRange ? ` ${esc(v.yearRange)}` : ''}</span>${v.showYear ? `<span>${esc(v.year)}</span>` : '<span></span>'}</div>`); };
+    <div style="position:absolute;left:${P}px;right:${P}px;bottom:120px;display:flex;justify-content:space-between;font-size:14px;letter-spacing:0.24em;color:${t.sub}"><span>SELECTED WORKS${v.yearRange ? ` ${esc(v.yearRange)}` : ''}</span>${v.showYear ? `<span>${esc(v.year)}</span>` : '<span></span>'}</div>`); };
 
 
 const coverNameplate: CoverRender = (t, d, v) => { const px = ft(v, 72, t.page.w - 400, 2);
   return shell(t, d, `<div style="position:absolute;left:170px;right:170px;top:50%;transform:translateY(-50%);border:1px solid ${t.line};padding:64px 34px;text-align:center;box-sizing:border-box">
-    ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.46em;color:${t.sub};margin-bottom:26px">${esc(v.eyebrow)}</div>` : ''}
+    ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.3em;color:${t.sub};margin-bottom:26px">${esc(v.eyebrow)}</div>` : ''}
     <div style="${titleCss(t, px, nc(t, v), '0.08em')};text-align:center">${esc(v.name)}</div>
     <div style="margin:26px auto 0;width:50px;height:2px;background:${t.accent}"></div>
-    ${v.showYear ? `<div style="margin-top:24px;font-size:13px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}</div>`); };
+    ${v.showYear ? `<div style="margin-top:24px;font-size:14px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}</div>`); };
 
 // ── 단일 이미지 ──
 // ⚠️ **사진 높이를 고정하고 글을 그 아래 붙이지 말 것 — 아래가 통째로 빈다.**
@@ -939,45 +850,46 @@ const coverNameplate: CoverRender = (t, d, v) => { const px = ft(v, 72, t.page.w
 // 지금은 위아래를 다 잡은 flex 기둥이다: 글은 바닥에 앉고 사진이 남는 높이를 **전부** 가져간다.
 // 소개가 있든 없든 구성이 안 무너진다. 21종을 전수 측정해 비대칭인 건 이것 하나였다
 // (`serifCenter`·`nameplate`·`accentField` 는 위아래가 같이 비는 **가운데 정렬**이라 의도된 구성 — 건드리지 말 것).
-const coverBandTop: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = 84, slotW = w - 2 * P, px = ft(v, 80, slotW, 2);
-  const top = Math.round(h * 0.071), bot = Math.round(h * 0.085);   // 고정 px 금지 — 판형에 비례
+// ⚠️ **그림도 이름도 왼쪽 선 하나에** (2026-11-30). 예전엔 그림은 가운데, 이름은 왼쪽이라 축이 둘이었다 — 세로 작품 표지에서 그림과 이름의 왼쪽 끝이 어긋나 보였다.
+const coverBandTop: CoverRender = (t, d, v) => { const { h } = t.page; const P = PAD(t).x, slotW = availW(t), px = ft(v, 88, slotW, 2, 32, 0);
+  const top = Math.round(h * 0.068), bot = Math.round(h * 0.064);   // 고정 px 금지 — 판형에 비례
   return shell(t, d, `
     <div style="position:absolute;left:${P}px;right:${P}px;top:${top}px;bottom:${bot}px;display:flex;flex-direction:column">
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">
-        ${v.hero ? panelBox(undefined, fillImg(v.hero)) : ''}
+      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:flex-start">
+        ${v.hero ? `<div style="width:${Math.round(100 * coverImgScale)}%;height:${Math.round(100 * coverImgScale)}%;display:flex;align-items:center;justify-content:flex-start">${fillImg(v.hero)}</div>` : ''}
       </div>
-      <div style="flex:0 0 auto;margin-top:56px">
-        <div style="width:56px;height:4px;background:${t.accent};margin-bottom:22px"></div>
-        ${metaLine(v) ? `<div style="font-size:12px;letter-spacing:0.42em;color:${t.sub};margin-bottom:16px">${metaLine(v)}</div>` : ''}
-        <div style="${titleCss(t, px, nc(t, v), '0.02em')}">${esc(v.name)}</div>
+      <div style="flex:0 0 auto;margin-top:${Math.round(h * 0.04)}px">
+        <div style="width:56px;height:3px;background:${t.accent};margin-bottom:24px"></div>
+        ${metaLine(v) ? `<div style="font-size:13.5px;letter-spacing:0.26em;color:${t.sub};margin-bottom:12px">${metaLine(v)}</div>` : ''}
+        <div style="${titleCss(t, px, nc(t, v), '0')};line-height:1.15">${esc(v.name)}</div>
       </div>
     </div>`); };
 
 const coverBandBottom: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = 90, px = ft(v, 78, w - 2 * P, 2);
   return shell(t, d, `
     <div style="position:absolute;left:${P}px;right:${P}px;top:120px;text-align:center">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.5em;color:${t.sub};margin-bottom:24px">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.32em;color:${t.sub};margin-bottom:24px">${esc(v.eyebrow)}</div>` : ''}
       <div style="${titleCss(t, px, nc(t, v), '0.06em')};text-align:center">${esc(v.name)}</div>
       <div style="margin:26px auto 0;width:56px;height:2px;background:${t.accent}"></div></div>
     ${v.hero ? heroBox(v.hero, `left:${P}px;right:${P}px;top:${Math.round(h * 0.42)}px;bottom:110px`) : ''}
-    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:60px;text-align:center;font-size:13px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
+    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:60px;text-align:center;font-size:14px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
 
 // ⚠️ 액자 표지의 사진은 크게 — 예전엔 좌우 160px·위 420px 을 비워 사진이 지면의 30% 였다(실측 G 와 같은 병: 자신감 없음).
 //    골든은 표지 사진을 지면 끝까지 밀어붙인다. 자르지는 않되(사용자 결정) 여백을 최소로 줄인다.
 const coverMatted: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = Math.round(w * 0.1); const px = ft(v, 70, w - 200, 2);
   return shell(t, d, `
     <div style="position:absolute;left:0;right:0;top:${Math.round(h * 0.075)}px;text-align:center;padding:0 100px;box-sizing:border-box">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.5em;color:${t.sub};margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.32em;color:${t.sub};margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
       <div style="${titleCss(t, px, nc(t, v), '0.08em')};text-align:center">${esc(v.name)}</div></div>
     ${v.hero ? heroBox(v.hero, `left:${P}px;right:${P}px;top:${Math.round(h * 0.235)}px;bottom:${Math.round(h * 0.11)}px;border:1px solid ${t.line};padding:${Math.round(w * 0.032)}px`) : ''}
-    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:${Math.round(h * 0.055)}px;text-align:center;font-size:14px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
+    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:${Math.round(h * 0.055)}px;text-align:center;font-size:14px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
 
 const coverFullTint: CoverRender = (t, d, v) => { const px = ft(v, 72, t.page.w - 220, 2);
   return page(t, d, `<div style="position:absolute;inset:0;background:${softPanel(t)}"></div>
     ${v.hero ? `<div style="position:absolute;left:0;right:0;top:60px;bottom:260px;display:flex;align-items:center;justify-content:center">${cImg(v.hero, 82, 100)}</div>` : ''}
     <div style="position:absolute;left:0;right:0;bottom:110px;text-align:center;padding:0 110px;box-sizing:border-box">
       <div style="${titleCss(t, px, nc(t, v), '0.06em')};text-align:center">${esc(v.name)}</div>
-      ${metaLine(v) ? `<div style="margin-top:18px;font-size:13px;letter-spacing:0.42em;color:${t.sub}">${metaLine(v)}</div>` : ''}</div>`, { bare: true, folio: false }); };
+      ${metaLine(v) ? `<div style="margin-top:18px;font-size:14px;letter-spacing:0.26em;color:${t.sub}">${metaLine(v)}</div>` : ''}</div>`, { bare: true, folio: false }); };
 
 const coverSquareHero: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = 96, px = ft(v, 60, w - 200, 2);
   const areaH = h - 96 - 320; const sq = Math.round(Math.max(200, Math.min(w - 2 * P, areaH)) * coverImgScale);
@@ -986,17 +898,17 @@ const coverSquareHero: CoverRender = (t, d, v) => { const { w, h } = t.page; con
     <div style="position:absolute;left:0;right:0;bottom:60px;height:236px;text-align:center;padding:0 100px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center">
       <div style="${titleCss(t, px, nc(t, v), '0.08em')};text-align:center">${esc(v.name)}</div>
       <div style="margin:20px auto 0;width:54px;height:2px;background:${t.accent}"></div>
-      ${metaLine(v) ? `<div style="margin-top:16px;font-size:13px;letter-spacing:0.42em;color:${t.sub}">${metaLine(v)}</div>` : ''}
+      ${metaLine(v) ? `<div style="margin-top:16px;font-size:14px;letter-spacing:0.26em;color:${t.sub}">${metaLine(v)}</div>` : ''}
 </div>`); };
 
 const coverSide: CoverRender = (t, d, v) => { const { w, h } = t.page; const iw = Math.round(w * 0.52); const slotW = Math.round(w * 0.4) - 6; const px = ft(v, 74, slotW, 3);
   return shell(t, d, `
     ${v.hero ? heroBox(v.hero, `right:0;top:0;height:${h}px;width:${iw}px;padding:60px`) : ''}
     <div style="position:absolute;left:90px;width:${Math.round(w * 0.4)}px;top:50%;transform:translateY(-50%)">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.42em;color:${t.accent};font-weight:700;margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.26em;color:${t.accent};font-weight:700;margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
       <div style="${titleCss(t, px, nc(t, v), '0.02em')};line-height:1.04">${esc(v.name)}</div>
       <div style="margin-top:26px;width:56px;height:3px;background:${t.accent}"></div>
-      ${v.showYear ? `<div style="margin-top:22px;font-size:13px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}
+      ${v.showYear ? `<div style="margin-top:22px;font-size:14px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}
 </div>`); };
 
 
@@ -1015,7 +927,7 @@ const coverGrid2x2: CoverRender = (t, d, v) => { const { w, h } = t.page; const 
     <div style="position:absolute;left:${P}px;right:${P}px;bottom:${Math.round(h * 0.045)}px;height:${Math.round(h * 0.15)}px;display:flex;flex-direction:column;justify-content:center">
       <div style="width:56px;height:4px;background:${t.accent};margin-bottom:18px"></div>
       <div style="${titleCss(t, px, nc(t, v), '0.02em')}">${esc(v.name)}</div>
-      ${metaLine(v) ? `<div style="margin-top:14px;font-size:12px;letter-spacing:0.42em;color:${t.sub}">${metaLine(v)}</div>` : ''}
+      ${metaLine(v) ? `<div style="margin-top:14px;font-size:13.5px;letter-spacing:0.26em;color:${t.sub}">${metaLine(v)}</div>` : ''}
 </div>`); };
 
 // 1점 크게 + 2점 — 큰 칸의 높이가 작은 두 칸을 합친 높이와 **정확히 같아야** 한 덩어리로 읽힌다.
@@ -1036,33 +948,33 @@ const coverMosaic: CoverRender = (t, d, v) => { const { w, h } = t.page; const P
     </div>
     <div style="position:absolute;left:${P}px;right:${P}px;bottom:${Math.round(h * 0.045)}px;height:${Math.round(h * 0.15)}px;display:flex;flex-direction:column;justify-content:center">
       <div style="${titleCss(t, px, nc(t, v), '0.02em')}">${esc(v.name)}</div>
-      ${metaLine(v) ? `<div style="margin-top:14px;font-size:12px;letter-spacing:0.42em;color:${t.sub}">${metaLine(v)}</div>` : ''}
+      ${metaLine(v) ? `<div style="margin-top:14px;font-size:13.5px;letter-spacing:0.26em;color:${t.sub}">${metaLine(v)}</div>` : ''}
 </div>`); };
 
 
 const coverAccentField: CoverRender = (t, d, v) => { const px = ft(v, 92, t.page.w - 260, 2);
   return page(t, d, `<div style="position:absolute;inset:0;background:${t.accent}"></div>
     <div style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:${t.bg};padding:0 120px;box-sizing:border-box">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.5em;opacity:.9">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.32em;opacity:.9">${esc(v.eyebrow)}</div>` : ''}
       <div style="margin-top:36px;${titleCss(t, px, t.bg, '0.1em')};text-align:center">${esc(v.name)}</div>
       <div style="margin:34px auto 0;width:60px;height:2px;background:${t.bg};opacity:.8"></div>
-      ${v.showYear ? `<div style="margin-top:30px;font-size:14px;letter-spacing:0.4em;opacity:.9">${esc(v.year)}</div>` : ''}
+      ${v.showYear ? `<div style="margin-top:30px;font-size:14px;letter-spacing:0.28em;opacity:.9">${esc(v.year)}</div>` : ''}
 </div>`, { bare: true, folio: false }); };
 
 const coverColorBand: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = 90, bandH = Math.round(h * 0.32), px = ft(v, 80, w - 2 * P, 2);
   return shell(t, d, `
     <div style="position:absolute;left:0;top:0;width:${w}px;height:${bandH}px;background:${t.accent};color:${t.bg};display:flex;flex-direction:column;justify-content:center;padding:0 ${P}px;box-sizing:border-box">
-      ${metaLine(v) ? `<div style="font-size:12px;letter-spacing:0.4em;opacity:.9;margin-bottom:16px">${metaLine(v)}</div>` : ''}
+      ${metaLine(v) ? `<div style="font-size:13.5px;letter-spacing:0.28em;opacity:.9;margin-bottom:16px">${metaLine(v)}</div>` : ''}
       <div style="${titleCss(t, px, t.bg, '0.02em')}">${esc(v.name)}</div></div>
     ${v.hero ? heroBox(v.hero, `left:${P}px;right:${P}px;top:${bandH + 56}px;bottom:90px`) : ''}`); };
 
 const coverSplit: CoverRender = (t, d, v) => { const { w, h } = t.page; const lw = Math.round(w * 0.46); const px = ft(v, 74, lw - 120, 3);
   return shell(t, d, `
     <div style="position:absolute;left:0;top:0;height:${h}px;width:${lw}px;background:${t.accent};color:${t.bg};display:flex;flex-direction:column;justify-content:center;padding:0 60px;box-sizing:border-box">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.4em;opacity:.9;margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.28em;opacity:.9;margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
       <div style="${titleCss(t, px, t.bg, '0.02em')};line-height:1.05">${esc(v.name)}</div>
       <div style="margin-top:28px;width:56px;height:3px;background:${t.bg};opacity:.85"></div>
-      ${v.showYear ? `<div style="margin-top:22px;font-size:13px;letter-spacing:0.4em;opacity:.9">${esc(v.year)}</div>` : ''}</div>
+      ${v.showYear ? `<div style="margin-top:22px;font-size:14px;letter-spacing:0.28em;opacity:.9">${esc(v.year)}</div>` : ''}</div>
     ${v.hero ? heroBox(v.hero, `right:0;top:0;height:${h}px;left:${lw}px;padding:56px`) : ''}`); };
 
 // ── 미니멀 ──
@@ -1072,13 +984,132 @@ const coverRuleFrame: CoverRender = (t, d, v) => { const { h } = t.page; const p
     <div style="position:absolute;inset:52px;border:1px solid ${t.line}"></div>
     <div style="position:absolute;inset:60px;border:1px solid ${t.line}"></div>
     <div style="position:absolute;left:0;right:0;top:150px;text-align:center;padding:0 150px;box-sizing:border-box">
-      ${v.showEyebrow ? `<div style="font-size:12px;letter-spacing:0.46em;color:${t.sub};margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
+      ${v.showEyebrow ? `<div style="font-size:13.5px;letter-spacing:0.3em;color:${t.sub};margin-bottom:20px">${esc(v.eyebrow)}</div>` : ''}
       <div style="${titleCss(t, px, nc(t, v), '0.08em')};text-align:center">${esc(v.name)}</div></div>
     ${v.hero ? heroBox(v.hero, `left:150px;right:150px;top:${Math.round(h * 0.32)}px;bottom:210px`) : ''}
-    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:110px;text-align:center;font-size:13px;letter-spacing:0.4em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
+    ${v.showYear ? `<div style="position:absolute;left:0;right:0;bottom:110px;text-align:center;font-size:14px;letter-spacing:0.28em;color:${t.sub}">${esc(v.year)}</div>` : ''}`); };
+
+// ── 디자인의 표지 (2026-11-30) ──
+// 디자인 카드와 한 벌인 표지다. 고르는 15종과 따로 둔다 — 카드를 누르면 함께 오고, [표지] 탭에는 지금 디자인의 것만 맨 앞에 보인다.
+// 왜 새로 짰나: '에디토리얼'(사진 오른쪽)과 '다크 룩북'(반색·반사진)은 세로 용지에서 그림이 지면의 10분의 1쯤이었고, '작품 우선' 은 작품이 여백에 갇혀 있었다.
+// ⚠️ 여기서도 **자르지 않는다** — 지면 끝까지 가는 표지는 폭(또는 높이)을 꽉 채우되 비율은 그대로다.
+
+/** 칸 안에 비율대로 — 그림의 실제 크기(px) */
+function coverFit(v: CoverArgs, i: number, maxW: number, maxH: number): { w: number; h: number } {
+  const a = v.aspects[i] ?? 1;
+  const W = maxW * coverImgScale, H = maxH * coverImgScale;
+  const w = Math.min(W, H * a);
+  return { w: Math.round(w), h: Math.round(w / a) };
+}
+/** 정확히 그 크기로 놓인 그림 — 비율을 아는 사진은 칸을 꽉 채운다(미리보기 썸네일도 같은 크기) */
+const coverWork = (v: CoverArgs, i: number, f: { w: number; h: number }) =>
+  `<div style="width:${f.w}px;height:${f.h}px;display:flex;align-items:center;justify-content:center">${
+    img(v.images[i] ?? '', v.known[i] ? 'display:block;max-width:100%;min-width:100%' : 'display:block;max-width:100%;max-height:100%')}</div>`;
+const tiny = (t: PortfolioTheme, extra = '') => `font-size:14px;letter-spacing:0.22em;color:${t.sub};${extra}`;
+
+/** 미니멀 — 이름은 작게 위에, 작품은 왼쪽 아래에. 나머지는 비운다 */
+const coverQuiet: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = PAD(t).x, land = w >= h;
+  const px = ft(v, 44, (w - 2 * P) * 0.72, 2, 28, 0);
+  const f = coverFit(v, 0, land ? w * 0.44 : w * 0.56, h * (land ? 0.6 : 0.495));
+  const bot = Math.round(h * 0.085), top = Math.round(h * 0.068);
+  return shell(t, d, `
+    <div style="position:absolute;left:${P}px;right:${Math.round(w * 0.28)}px;top:${top}px;${titleCss(t, px, nc(t, v), '0')};line-height:1.2">${esc(v.name)}</div>
+    ${v.showYear ? `<div style="position:absolute;right:${P}px;top:${top + 12}px;${tiny(t)}">${esc(v.year)}</div>` : ''}
+    ${v.hero ? `<div style="position:absolute;left:${P}px;bottom:${bot}px">${coverWork(v, 0, f)}</div>` : ''}
+    ${v.showEyebrow ? `<div style="position:absolute;right:${P}px;bottom:${bot}px;${tiny(t)}">${esc(v.eyebrow)}</div>` : ''}`); };
+
+/** 에디토리얼 — 큰 이름, 오른쪽 아래의 작품 */
+const coverHeadline: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = PAD(t).x, land = w >= h;
+  const top = Math.round(h * 0.062), bot = Math.round(h * 0.068);
+  const f = land ? coverFit(v, 0, w * 0.5, h - top - bot) : coverFit(v, 0, w - 2 * P - 116, h * 0.636);
+  const nameW = land ? Math.max(260, w - 2 * P - f.w - 56) : w - 2 * P;
+  const px = ft(v, land ? 112 : 148, nameW, 2, 40, 0);
+  return shell(t, d, `
+    <div style="position:absolute;left:${P}px;width:${Math.round(nameW)}px;top:${top}px">
+      <div style="${titleCss(t, px, nc(t, v), '-0.02em')};line-height:1.05">${esc(v.name)}</div>
+      ${v.showEyebrow ? `<div style="margin-top:${land ? 30 : 46}px;font-size:14px;letter-spacing:0.24em;color:${t.accent};font-weight:600">${esc(v.eyebrow)}</div>` : ''}
+    </div>
+    ${v.showYear ? `<div style="position:absolute;left:${P}px;bottom:${bot}px;font-size:15px;line-height:1.7;color:${t.sub}">${v.yearRange.includes('–') ? `${esc(v.yearRange.split('–')[0]!)}<br/>–${esc(v.yearRange.split('–')[1]!)}` : esc(v.yearRange || v.year)}</div>` : ''}
+    ${v.hero ? `<div style="position:absolute;right:${P}px;bottom:${bot}px">${coverWork(v, 0, f)}</div>` : ''}`); };
+
+/** 작품 우선 — 작품이 지면 끝까지(자르지 않고 폭에 꽉). 이름은 그 아래 */
+const coverBleed: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = PAD(t).x, land = w >= h;
+  const a = v.aspects[0] ?? 1;
+  const meta = [v.showEyebrow ? esc(v.eyebrow) : '', v.showYear ? esc(v.year) : ''].filter(Boolean).join(' ');
+  if (land && a < 1.15) {   // 가로 용지의 세로 작품 — 오른쪽에 높이를 꽉 채워
+    const f = coverFit(v, 0, w * 0.62, h);
+    const nameW = w - f.w - P - 56, px = ft(v, 60, nameW, 3, 30, 0);
+    return shell(t, d, `
+      ${v.hero ? `<div style="position:absolute;right:0;bottom:0">${coverWork(v, 0, f)}</div>` : ''}
+      <div style="position:absolute;left:${P}px;width:${Math.round(nameW)}px;bottom:${Math.round(h * 0.08)}px">
+        <div style="${titleCss(t, px, nc(t, v), '-0.01em')};line-height:1.2">${esc(v.name)}</div>
+        ${meta ? `<div style="margin-top:22px;${tiny(t)}">${meta}</div>` : ''}
+      </div>`);
+  }
+  const strip = land ? 118 : 160;                                   // 이름이 앉는 아래 띠
+  // 폭을 못 채우는 세로 작품은 오른쪽 위 귀에 붙이고 왼쪽 끝을 이름의 왼쪽 끝까지만 — 몇 px 모자란 흰 띠가 남으면 잘못 놓인 것으로 보인다
+  const narrow = (h - strip) * a < w - 2;
+  const f = coverFit(v, 0, narrow ? w - P : w, h - strip);
+  const full = h - strip - f.h;                                     // 그림이 띠까지 못 닿고 남는 높이
+  const top = full > h * 0.12 && !narrow ? Math.round(full * 0.45) : 0;
+  const side = narrow || f.w < w - 2 ? 'flex-end' : 'center';
+  const px = ft(v, land ? 46 : 52, w - 2 * P - 260, 2, 28, 0);
+  return shell(t, d, `
+    ${v.hero ? `<div style="position:absolute;left:0;right:0;top:${top}px;display:flex;justify-content:${side}">${coverWork(v, 0, f)}</div>` : ''}
+    <div style="position:absolute;left:${P}px;right:${P}px;bottom:${land ? 34 : 52}px;display:flex;justify-content:space-between;align-items:baseline;gap:32px">
+      <div style="${titleCss(t, px, nc(t, v), '-0.01em')};line-height:1.15">${esc(v.name)}</div>
+      ${meta ? `<div style="${tiny(t, 'white-space:nowrap')}">${meta}</div>` : ''}
+    </div>`); };
+
+/** 다크 룩북 — 강조색 막대와 큰 이름, 작품은 지면 폭을 가득 */
+const coverLookbook: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = PAD(t).x, land = w >= h;
+  const a = v.aspects[0] ?? 1;
+  const bar = `<div style="width:56px;height:5px;background:${t.accent}"></div>`;
+  const foot = `<div style="position:absolute;left:${P}px;right:${P}px;bottom:${Math.round(h * 0.068)}px;display:flex;justify-content:space-between;gap:24px;${tiny(t)}"><span>${v.showEyebrow ? esc(v.eyebrow) : ''}</span><span>${v.showYear ? esc(v.year) : ''}</span></div>`;
+  if (land || a < 1.15) {   // 세로·정사각 작품(과 가로 용지) — 오른쪽 끝까지, 아래로 붙여
+    const f = land ? coverFit(v, 0, w * 0.56, h) : coverFit(v, 0, w * 0.84, h * 0.7);
+    const nameW = land ? w - f.w - P - 56 : w - 2 * P;
+    const px = ft(v, land ? 80 : 92, nameW, land ? 3 : 2, 36, 0);
+    return shell(t, d, `
+      ${v.hero ? `<div style="position:absolute;right:0;bottom:${land ? Math.round((h - f.h) / 2) : 0}px">${coverWork(v, 0, f)}</div>` : ''}
+      <div style="position:absolute;left:${P}px;width:${Math.round(nameW)}px;top:${Math.round(h * (land ? 0.16 : 0.085))}px">${bar}
+        <div style="margin-top:26px;${titleCss(t, px, nc(t, v), '0')};line-height:1.1">${esc(v.name)}</div></div>
+      ${land
+    ? `<div style="position:absolute;left:${P}px;width:${Math.round(nameW)}px;bottom:${Math.round(h * 0.1)}px;${tiny(t)};line-height:1.9">${[v.showEyebrow ? esc(v.eyebrow) : '', v.showYear ? esc(v.year) : ''].filter(Boolean).join('<br/>')}</div>`
+    : (w - f.w > 150 ? `<div style="position:absolute;left:${P}px;width:${Math.round(w - f.w - P - 12)}px;bottom:${Math.round(h * 0.068)}px;${tiny(t, 'letter-spacing:0.12em')};line-height:1.8;${WRAP}">${v.showYear ? esc(v.year) : ''}</div>` : '')}`);
+  }
+  const f = coverFit(v, 0, w, h * 0.62);
+  const y = Math.round((h - f.h) / 2 - h * 0.028);
+  const px = ft(v, 92, w - 2 * P, 2, 40, 0);
+  return shell(t, d, `
+    <div style="position:absolute;left:0;top:0;width:${w}px;height:${y}px;display:flex;flex-direction:column;justify-content:flex-end;padding:0 ${P}px 56px;box-sizing:border-box">${bar}
+      <div style="margin-top:26px;${titleCss(t, px, nc(t, v), '0')};line-height:1.1">${esc(v.name)}</div></div>
+    ${v.hero ? `<div style="position:absolute;left:0;right:0;top:${y}px;display:flex;justify-content:center">${coverWork(v, 0, f)}</div>` : ''}${foot}`); };
+
+/** 모아보기 — 네 점을 두 줄로, 줄마다 폭을 꽉 채워(비율대로) */
+const coverCollage: CoverRender = (t, d, v) => { const { w, h } = t.page; const P = PAD(t).x, land = w >= h, g = 22;
+  const meta = [v.showEyebrow ? esc(v.eyebrow) : '', v.showYear ? esc(v.year) : ''].filter(Boolean).join(' ');
+  const rows = [[0, 1], [2, 3]];
+  const asp = (i: number) => v.aspects[i] ?? 1;
+  const sums = rows.map((r) => r.reduce((s, i) => s + asp(i), 0));
+  const top = Math.round(h * 0.078);
+  const maxH = land ? h - top * 2 : h - top - Math.round(h * 0.2);
+  // 두 줄의 폭을 같게 — 폭 W 일 때 줄 높이 = (W − 사이) / 비율합. 높이가 넘치면 W 를 줄인다
+  const wFor = (H: number) => (H - g + sums.reduce((s, x) => s + g / x, 0)) / sums.reduce((s, x) => s + 1 / x, 0);
+  const W = Math.min(land ? (w - 2 * P) * 0.66 : w - 2 * P, wFor(maxH)) * coverImgScale;
+  const grid = rows.map((r, k) => { const rh = (W - g) / sums[k]!; return `<div style="display:flex;gap:${g}px">${r.map((i) => {
+    const cw = Math.round(rh * asp(i));
+    return v.images[i] ? coverWork(v, i, { w: cw, h: Math.round(rh) }) : `<div style="width:${cw}px;height:${Math.round(rh)}px;background:${softPanel(t)}"></div>`; }).join('')}</div>`; }).join('');
+  const nameW = land ? w - 2 * P - W - 48 : w - 2 * P - 260;
+  const px = ft(v, land ? 56 : 76, nameW, land ? 3 : 2, 30, 0);
+  return shell(t, d, `
+    <div style="position:absolute;left:${P}px;top:${top}px;display:flex;flex-direction:column;gap:${g}px">${grid}</div>
+    ${land
+    ? `<div style="position:absolute;right:${P}px;width:${Math.round(nameW)}px;bottom:${top}px;text-align:left"><div style="${titleCss(t, px, nc(t, v), '0')};line-height:1.15">${esc(v.name)}</div>${meta ? `<div style="margin-top:18px;${tiny(t)};line-height:1.7">${meta}</div>` : ''}</div>`
+    : `<div style="position:absolute;left:${P}px;right:${P}px;bottom:${Math.round(h * 0.065)}px;display:flex;justify-content:space-between;align-items:baseline;gap:28px"><div style="${titleCss(t, px, nc(t, v), '0')};line-height:1.15">${esc(v.name)}</div>${meta ? `<div style="${tiny(t, 'white-space:nowrap')}">${meta}</div>` : ''}</div>`}`); };
 
 // 라벨·그룹명은 **눈에 보이는 걸 그대로** 쓴다(디자이너 용어 금지 — 작가가 뭘 얻을지 바로 알게).
-export type CoverGroup = '사진 없이' | '대표작 1점' | '여러 작품' | '색 배경' | '심플';
+export type CoverGroup = '대표작 1점' | '여러 작품' | '색 배경' | '심플' | '사진 없이';
 export const COVER_LAYOUTS: { key: CoverLayout; label: string; group: CoverGroup; minImages: number; render: CoverRender }[] = [
   { key: 'serifCenter', label: '가운데 정렬', group: '사진 없이', minImages: 0, render: coverSerifCenter },
   { key: 'stacked', label: '가운데(여백)', group: '사진 없이', minImages: 0, render: coverStacked },
@@ -1096,11 +1127,48 @@ export const COVER_LAYOUTS: { key: CoverLayout; label: string; group: CoverGroup
   { key: 'split', label: '반색·반사진', group: '색 배경', minImages: 1, render: coverSplit },
   { key: 'ruleFrame', label: '얇은 테두리', group: '심플', minImages: 1, render: coverRuleFrame },
 ];
-const COVER_META: Record<string, { minImages: number; render: CoverRender }> = Object.fromEntries(COVER_LAYOUTS.map((c) => [c.key, { minImages: c.minImages, render: c.render }]));
+/** 디자인의 표지 — 그 디자인(`lib/portfolioDirection`)과 한 벌. 고르는 15종(`COVER_LAYOUTS`)에는 넣지 않는다 */
+export const DESIGN_COVERS: { key: CoverLayout; direction: Exclude<RecipeKey, 'base'>; minImages: number; render: CoverRender }[] = [
+  { key: 'quiet', direction: 'minimal', minImages: 1, render: coverQuiet },
+  { key: 'headline', direction: 'editorial', minImages: 1, render: coverHeadline },
+  { key: 'bleed', direction: 'artwork', minImages: 1, render: coverBleed },
+  { key: 'lookbook', direction: 'dark', minImages: 1, render: coverLookbook },
+  { key: 'collage', direction: 'collection', minImages: 4, render: coverCollage },
+];
+const COVER_META: Record<string, { minImages: number; render: CoverRender }> = Object.fromEntries([...COVER_LAYOUTS, ...DESIGN_COVERS].map((c) => [c.key, { minImages: c.minImages, render: c.render }]));
+/** 그 표지가 쓰는 작품 칸 수 — [표지] 탭의 '표지에 쓸 작품' */
+export const coverSlots = (key: CoverLayout): number => COVER_META[key]?.minImages ?? 0;
+
+/**
+ * 표지 사진을 자동으로 고를 때의 차례 (2026-11-30).
+ *  - 먼저 **홈페이지 대표작**, 정하지 않았으면 첫 작품.
+ *  - 다만 표지를 넘기자마자 같은 그림이 또 나오면(작가노트가 없어 2쪽이 곧바로 작품인 책 — 75권 중 52권이 그랬다) 다른 작품을 싣는다.
+ * ⚠️ 작가가 [표지] 탭에서 직접 고른 사진(`coverImageIds`)에는 손대지 않는다.
+ */
+export function coverOrder(images: PortfolioImage[], heroImageId: number | null | undefined, next: readonly number[]): PortfolioImage[] {
+  const list = images.filter((i) => i.url);
+  const prefer = list.find((i) => i.id === heroImageId) ?? list[0];
+  if (!prefer) return list;
+  const pick = next.includes(prefer.id) ? (list.find((i) => !next.includes(i.id)) ?? prefer) : prefer;
+  return [pick, ...list.filter((i) => i !== pick)];
+}
 
 
-function coverHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): string {
-  // 인라인 편집: 표지 슬롯에 넣을 작품 id를 순서대로. `0`(또는 없는 id)은 **빈 칸**.
+/**
+ * 표지 사진을 고르지 않았을 때(자동) 칸에 들어갈 작품들 — 칸 순서대로.
+ * 한 점 표지는 대표작 먼저(`coverOrder`), 여러 점 표지는 포트폴리오 순서(바로 다음 쪽에 실린 작품은 건너뛴다).
+ * [표지] 탭의 '표지에 쓸 작품' 도 이걸 본다 — 화면이 고른 것과 지면에 실린 것이 다르면 안 된다.
+ */
+export function autoCoverWorks(data: Pick<PortfolioBookData, 'images' | 'heroImageId'>, slots: number, next: readonly number[]): PortfolioImage[] {
+  const list = data.images.filter((i) => i.url);
+  if (slots <= 1) return coverOrder(data.images, data.heroImageId, next);
+  const fresh = list.filter((i) => !next.includes(i.id));
+  return fresh.length >= slots ? fresh : list;
+}
+
+/** @param next 표지 바로 다음 쪽에 실린 작품 id — 같은 그림이 연달아 나오지 않게 */
+function coverHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign, next: readonly number[]): string {
+  // 표지 슬롯에 넣을 작품 id를 순서대로. `0`(또는 없는 id)은 **빈 칸**.
   // 사용자가 편집(명시 목록 있음)하면 그 레이아웃 그대로 — 빈 칸은 폴백하지 않고 빈 자리로 둔다(전부 비어도).
   const byId = new Map(data.images.map((i) => [i.id, i] as const));
   const explicit = design.coverImageIds.length > 0;
@@ -1116,12 +1184,16 @@ function coverHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDe
       return (id ? byId.get(id)?.url : '') || '';
     });
   } else {
-    // 자동(미편집): 포트폴리오 순서. 이미지가 부족하면 빈 표지가 되지 않게 폴백.
-    images = data.images.map((i) => i.url).filter(Boolean);
-    if (images.length < need) key = images.length >= 1 ? 'bandTop' : 'serifCenter';
+    images = autoCoverWorks(data, need, next).map((i) => i.url);
+    // 이미지가 부족하면 빈 표지가 되지 않게 폴백
+    if (images.length < need) {
+      key = images.length >= 1 ? 'bandTop' : 'serifCenter';
+      images = autoCoverWorks(data, 1, next).map((i) => i.url);
+    }
   }
   // 표지 칸을 그림 모양에 맞추기 위한 비율(url → aspect). 비율을 모르면 정사각으로 본다(옛 동작).
-  const aspectByUrl = new Map(data.images.map((i) => [i.url, Math.min(4, Math.max(0.25, artworkFacts(i, data.aspects ?? null).aspect))] as const));
+  const facts = new Map(data.images.map((i) => [i.url, artworkFacts(i, data.aspects ?? null)] as const));
+  const aspectOf = (u: string) => Math.min(4, Math.max(0.25, facts.get(u)?.aspect ?? 1));
   // 제작연도 범위 — "SELECTED WORKS 2021–2026" 처럼 실제 도록·포트폴리오가 쓰는 표기. 연도가 하나뿐이면 그 해만.
   const years = data.images.map((i) => displayYear(i.year)).map((y) => /^(19|20)\d{2}$/.test(y) ? Number(y) : NaN).filter((n) => !isNaN(n));
   const yearRange = years.length ? (Math.min(...years) === Math.max(...years) ? String(years[0]) : `${Math.min(...years)}–${Math.max(...years)}`) : '';
@@ -1131,10 +1203,12 @@ function coverHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDe
     eyebrow: (design.coverEyebrowText ?? '').trim() || EYEBROW,
     hero: images[0] || '',
     images,
-    aspects: images.map((u) => aspectByUrl.get(u) ?? 1),
+    aspects: images.map(aspectOf),
+    known: images.map((u) => { const f = facts.get(u); return f?.aspectFrom === 'image' && f.aspect >= 0.25 && f.aspect <= 4; }),
     yearRange,
     showEyebrow: design.coverEyebrow, showYear: design.coverYear,
     nameAccent: design.coverNameAccent, textScale: design.coverTextScale,
+    theme,
   };
   // 그림 크기 슬라이더 — 표지 렌더 동안만 모듈 변수 설정, 끝나면 복원(body 는 1로).
   coverImgScale = design.coverImageScale;
@@ -1143,113 +1217,156 @@ function coverHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDe
   return out;
 }
 
-// ── 글 장의 공통 문법 (2026-09-16 지면 체계 v2) ──────────────────────────────
-// ⚠️ 예전 글 장은 전부 [작은 대문자 머리말 → 제목 → 강조색 막대 → 글] 을 지면 **가운데**에 쌓았다.
-//    작가노트·시리즈 소개·연락처·CV 가 같은 관용구라 15장 넘게 반복됐고, 그게 곧 '템플릿 냄새'였다
-//    (골든 5권과 나란히 놓고 본 미적 비평). 지금은 **윗선에 걸고**(top-anchored) 왼쪽에 맞추며,
-//    머리말은 회색 소문자 라벨로 물러나고 강조색 막대는 쓰지 않는다 — 위계는 크기와 위치가 만든다.
-//    행간도 205% → 180%: 한글 단행본 관례(165~180%)에 맞춘다(205% 는 웹 문법이라 글이 성겨 보였다).
-const PROSE_FONT = 15;
-const PROSE_LINE = 27;      // 15 × 1.8
-const eyebrowCss = (theme: PortfolioTheme) => `font-size:11px;letter-spacing:0.28em;color:${theme.sub}`;
-const proseTitleCss = (theme: PortfolioTheme, px: number) => {
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
-  return `font-family:${theme.display};font-size:${px}px;line-height:1.2;font-weight:${isSerif ? 400 : 700};letter-spacing:${isSerif ? '0.02em' : '-0.02em'};color:${theme.ink};word-break:keep-all;overflow-wrap:anywhere`;
+
+// ── 글 쪽 — [이름 칸 | 글 칸] 한 격자 (2026-11-30) ──────────────────────────
+// 작가노트 · 시리즈 소개 · 작품 이야기 · 약력 · 작품 목록 · 연락처가 전부 이 격자에 앉는다. 예전엔 쪽마다 시작 자리가 달랐고
+// (연락처는 지면 왼쪽에서 5cm 들어가 있었다) 글 칸이 지면의 3분의 2만 썼다. 이름 칸은 왼쪽 208px, 글은 그 오른쪽 —
+// 쪽을 넘겨도 글이 늘 같은 자리에서 시작한다. 강조색 막대는 쓰지 않는다(위계는 크기와 위치가 만든다).
+interface Cols { label: number; gap: number; text: number }
+const gridCols = (theme: PortfolioTheme): Cols => {
+  const W = availW(theme);
+  const label = Math.round(Math.min(208, W * 0.25)), gap = Math.round(Math.min(isLandscapePaper(theme) ? 56 : 40, W * 0.05));
+  return { label, gap, text: W - label - gap };
 };
-const proseParaCss = (theme: PortfolioTheme, fontPx = PROSE_FONT, lineH = PROSE_LINE, gap = 18) =>
-  `margin:0 0 ${gap}px;font-size:${fontPx}px;line-height:${lineH}px;color:${theme.ink};word-break:keep-all;overflow-wrap:anywhere;text-align:${theme.proseAlign ?? 'left'}`;
+const twoCol = (g: Cols, label: string, body: string, extra = '') =>
+  `<div style="display:flex;gap:${g.gap}px;${extra}"><div style="flex:0 0 ${g.label}px;width:${g.label}px;min-width:0">${label}</div><div style="flex:1;min-width:0">${body}</div></div>`;
 
-// ── 글 페이지 (시리즈 소개 · 이어지는 이야기 · 긴 작가노트) ──
-function prosePages(
-  theme: PortfolioTheme, data: PortfolioBookData,
-  eyebrow: string, title: string, body: string, label: string,
-  opts: { continuation?: boolean } = {},
-): PortfolioPage[] {
-  const titlePx = 34;
-  const contentW = theme.page.w - PAD(theme).x * 2;
-  const colW = proseColW(PROSE_FONT, contentW);
-
-  // 첫 장은 머리말 + 제목이 자리를 먹는다. 이어지는 장은 머리말 + 작은 제목만.
-  // 여유분 24px — 추정이 맞아떨어져도 기기·글꼴 버전에 따라 몇 px씩 어긋난다. 마지막 줄이 가장자리에
-  // 딱 붙으면 그런 오차에 바로 잘리므로 쿠션을 둔다(쪽수가 조금 늘어나는 건 감수).
-  const SAFETY = 24;
-  const firstCap = availH(theme) - (14 + 12 + Math.round(titlePx * 1.2) + 30) - SAFETY;
-  const restCap = availH(theme) - (14 + 12 + 24 + 30) - SAFETY;
-  const paras = proseText(body).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
-  const pageParas = evenPages((k) => splitParagraphs(paras, firstCap * k, restCap * k, PROSE_FONT, PROSE_LINE, colW, 18));
-
-  return pageParas.map((ps, i) => {
-    const cont = i > 0 || !!opts.continuation;
-    return {
-      label: i === 0 ? label : `${label} (${i + 1})`,
-      html: page(theme, data, `
-      <div style="flex:1;display:flex;flex-direction:column;justify-content:flex-start">
-        <div style="max-width:${colW}px;width:100%">
-          <div style="${eyebrowCss(theme)}">${esc(eyebrow)}${cont ? ' · 계속' : ''}</div>
-          ${i === 0
-            ? `<div style="margin-top:12px;${proseTitleCss(theme, titlePx)}">${esc(title)}</div>`
-            : `<div style="margin-top:12px;font-size:18px;line-height:1.3;font-family:${theme.display};color:${theme.sub};overflow-wrap:anywhere">${esc(title)}</div>`}
-          <div style="margin-top:30px">${ps.map((t) => `<p style="${proseParaCss(theme)}">${esc(t).replace(/\n/g, '<br/>')}</p>`).join('')}</div>
-        </div>
-      </div>`),
-    };
-  });
+const headCss = (theme: PortfolioTheme, px: number) =>
+  `font-family:${theme.display};font-size:${px}px;line-height:${Math.round(px * 1.26)}px;font-weight:${titleWeight(theme, 700)};letter-spacing:${serifTitle(theme) ? '0.01em' : '-0.01em'};color:${theme.ink};${WRAP}`;
+/** 이름 칸의 제목 크기 — 세 줄을 넘지 않게 줄인다 */
+const labelPx = (theme: PortfolioTheme, text: string, w: number, base = 34) => fitTitle(theme, text, base, w, 3, 22, serifTitle(theme) ? 0.01 : 0);
+/** 이름 칸 — 큰 제목 + 작은 영문 */
+function labelBlock(theme: PortfolioTheme, g: Cols, title: string, en: string, opt: { cont?: boolean; base?: number } = {}): { html: string; h: number } {
+  const px = opt.cont ? Math.min(22, labelPx(theme, title, g.label, 22)) : labelPx(theme, title, g.label, opt.base ?? 34);
+  const n = countLines(title, { ...dispText(theme, px, 700), ls: serifTitle(theme) ? px * 0.01 : 0 }, g.label);
+  const small = [en, opt.cont ? '계속' : ''].filter(Boolean).join(' · ');
+  const sn = small ? countLines(small, { ...bodyText(theme, 12.5), ls: 12.5 * 0.14 }, g.label) : 0;
+  return {
+    html: `<div style="${headCss(theme, px)}${opt.cont ? `;color:${theme.sub}` : ''}">${esc(title)}</div>${small ? `<div style="margin-top:8px;${smallCss(theme)};${WRAP}">${esc(small)}</div>` : ''}`,
+    h: n * Math.round(px * 1.26) + (sn ? 8 + sn * 18 : 0),
+  };
 }
 
-/** 프로필 사진 블록 — 작품이 아니라 사진이므로 잘라 채워도 된다(3:4). `<img>` 가 아니라 배경으로 그려 작품 규칙(contain) 검사와 섞이지 않게 한다 */
-function photoBlock(url: string, w: number, h: number): string {
-  const src = imgMode === 'pdf' ? proxied(url) : url;
-  return `<div style="width:${Math.round(w)}px;height:${Math.round(h)}px;flex:0 0 ${Math.round(w)}px;background-image:url('${esc(src)}');background-size:cover;background-position:center"></div>`;
-}
+/** 읽는 글의 크기 — [글자, 행, 문단 사이] */
+type ProseSize = readonly [number, number, number];
+const PROSE_SIZES: readonly ProseSize[] = [[17.5, 32, 20], [16.5, 30, 19], [15.5, 28, 18]];
+const PROSE_SIZES_L: readonly ProseSize[] = [[17, 31, 19], [16, 29, 18], [15.5, 28, 17]];
+const flowStyle = (theme: PortfolioTheme, s: ProseSize, width: number): FlowStyle => ({ ...bodyText(theme, s[0]), lineH: s[1], gap: s[2], width });
 
-// 작가노트 — 윗선에 걸린 글 칸 + (있으면) 오른쪽에 프로필 사진. 길면 읽는 컬럼(prosePages)으로.
-// ⚠️ 예전엔 짧은 노트를 지면 한가운데 작은 덩어리로 띄웠다(실측 B: 작은 회색 글 덩어리만 있는 장).
-//    골든은 글을 위에 걸고 옆에 사진을 두어 지면이 **한 쌍**으로 읽힌다(ERICA·김잔디·THALIA — 5권 중 3권이 작가 사진).
-function statementPages(theme: PortfolioTheme, data: PortfolioBookData, statement: string, design: PdfDesign): PortfolioPage[] {
-  const paras = proseText(statement).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
-  const px = PAD(theme).x;
-  const contentW = theme.page.w - px * 2;
-  const avail = availH(theme);
-  const landscape = theme.page.w >= theme.page.h;
-  const photo = design.artistPhoto ? tx(data.user.avatar) : '';
-  const fontPx = 16, lineH = 29;                 // 16 × 1.8
-  // 사진은 글 칸과 균형이 맞게 넉넉히(세로 지면 360px ≈ 지면 높이의 40%). 작으면 구석의 명함 사진으로 읽힌다.
-  const photoW = photo ? Math.round(Math.min(contentW * 0.42, landscape ? 340 : 360)) : 0;
-  const gap = photo ? 64 : 0;
-  const colW = proseColW(fontPx, contentW - photoW - gap);
-  const titlePx = 36;
-  const headH = 14 + 12 + Math.round(titlePx * 1.2) + 34;
-  const totalH = paras.reduce((h, p) => h + estimateParaH(p, fontPx, lineH, colW, 20), 0);
-  if (totalH > avail - headH - 24) {
-    return prosePages(theme, data, 'ARTIST STATEMENT', '작가노트', statement, '작가노트');
+/** 문단 조각들 → 지면. 문장 중간에서 다음 단으로 넘어간 줄은 양쪽 맞춤이면 끝까지 맞춘다(이어지는 글로 읽히게) */
+const chunksHtml = (theme: PortfolioTheme, chunks: FlowChunk[], st: { px: number; lineH: number; gap: number }, align: string, color = theme.ink) =>
+  chunks.map((c, i) =>
+    `<p style="margin:0 0 ${i < chunks.length - 1 ? st.gap : 0}px;font-size:${st.px}px;line-height:${st.lineH}px;color:${color};${WRAP};text-align:${align}${c.cut && align === 'justify' ? ';text-align-last:justify' : ''}">${esc(c.text).replace(/\n/g, '<br/>')}</p>`).join('');
+
+/**
+ * 쪽수를 유지하면서 **고르게 편다** — 마지막 쪽에 몇 줄만 남지 않게.
+ * 나누는 함수가 앞 쪽을 꽉 채우고 남은 것을 넘기므로, 마지막 쪽이 거의 빈 채로 남을 때만 부른다(§45b 「이어지는 장에 두세 줄만 남기지 말 것」).
+ * 같은 쪽수를 유지하는 **가장 작은 용량**을 이분탐색으로 찾는다 — 그 용량이 곧 가장 고른 나누기다.
+ */
+function evenPages<T>(make: (capScale: number) => T[]): T[] {
+  const full = make(1);
+  if (full.length <= 1) return full;
+  let lo = 0.45, hi = 1, best = full;
+  for (let i = 0; i < 9; i++) {
+    const mid = (lo + hi) / 2;
+    const out = make(mid);
+    if (out.length <= full.length) { best = out; hi = mid; } else lo = mid;
   }
-  const photoH = Math.min(Math.round(photoW * 4 / 3), avail);
-  return [{ label: '작가노트', html: page(theme, data, `
-    <div style="flex:1;display:flex;align-items:flex-start;gap:${gap}px">
-      <div style="flex:1;min-width:0;max-width:${colW}px">
-        <div style="${eyebrowCss(theme)}">ARTIST STATEMENT</div>
-        <div style="margin-top:12px;${proseTitleCss(theme, titlePx)}">작가노트</div>
-        <div style="margin-top:34px">${paras.map((p) => `<p style="${proseParaCss(theme, fontPx, lineH, 20)}">${esc(p).replace(/\n/g, '<br/>')}</p>`).join('')}</div>
-      </div>
-      ${photo ? photoBlock(photo, photoW, photoH) : ''}
-    </div>`) }];
+  return best;
+}
+
+interface ProseSpec {
+  title: string; en: string; label: string; text: string;
+  /** 앞 쪽에서 이어지는 글인가(작품 이야기) */
+  continuation?: boolean;
+  /** 이름 칸 아래에 둘 사진 */
+  photo?: string;
+  running?: string;
+}
+
+/**
+ * 글 쪽들. **쪽 끝까지 채운 뒤 문장 끝에서** 넘긴다(`flowText`). 마지막 쪽에 몇 줄만 남으면
+ * ① 글자를 한 단계 줄여 보고 ② 그래도 남으면 앞 쪽의 글을 나눠 고르게 편다.
+ * 가로 용지는 두 단 — 한 단이면 줄이 지나치게 길어지고, 예전엔 왼쪽 절반만 썼다.
+ */
+function prosePages(theme: PortfolioTheme, data: PortfolioBookData, spec: ProseSpec): PortfolioPage[] {
+  const g = gridCols(theme), land = isLandscapePaper(theme), avail = availH(theme);
+  const paras = toParas(spec.text);
+  const align = theme.proseAlign ?? 'left';
+  const colGap = 52, per = land && g.text >= 640 ? 2 : 1;
+  const colW = per === 2 ? (g.text - colGap) / 2 : g.text;
+  const sizes = land ? PROSE_SIZES_L : PROSE_SIZES;
+  const cap = avail - 2;
+  const pagesOf = (cols: number) => Math.ceil(cols / per);
+
+  let size = sizes[0]!;
+  let st = flowStyle(theme, size, colW);
+  let cols = flowText(paras, st, () => cap);
+  let single = per === 1;
+  if (pagesOf(cols.length) === 1) {
+    // 짧은 글은 크게, 한 단으로 — 지면 위에 작은 글 몇 줄만 걸리면 힘이 없고, 서너 줄을 두 단으로 나누면 읽다가 건너뛴다
+    const bigW = Math.min(g.text, 720), lines = paras.reduce((n, p) => n + countLines(p, flowStyle(theme, sizes[0]!, bigW), bigW), 0);
+    if (!spec.continuation && lines <= 8) {
+      const bst = flowStyle(theme, [21, 38, 24], bigW);
+      const bcols = flowText(paras, bst, () => cap);
+      if (bcols.length === 1) { st = bst; cols = bcols; single = true; }
+    }
+  } else {
+    const total = (c: { used: number }[]) => c.slice(-((c.length - 1) % per + 1)).reduce((n, x) => n + x.used, 0);
+    for (const s of sizes) {
+      const t = flowStyle(theme, s, colW);
+      const c = flowText(paras, t, () => cap);
+      size = s; st = t; cols = c;
+      if (pagesOf(c.length) === 1 || total(c) >= cap * per * 0.28) break;
+    }
+    if (pagesOf(cols.length) > 1 && total(cols) < cap * per * 0.28) {
+      size = sizes[0]!; st = flowStyle(theme, size, colW);
+      cols = evenPages((k) => flowText(paras, st, () => cap * k));
+    }
+  }
+  // 두 단이면 마지막 쪽의 두 단을 고르게
+  if (!single) {
+    const n = pagesOf(cols.length), full = (n - 1) * 2;
+    let lo = 0.1, hi = 1;
+    for (let i = 0; i < 9; i++) {
+      const mid = (lo + hi) / 2;
+      const c = flowText(paras, st, (col) => (col < full ? cap : cap * mid));
+      if (c.length <= n * 2) { cols = c; hi = mid; } else lo = mid;
+    }
+  }
+
+  const out: PortfolioPage[] = [];
+  for (let i = 0; i < cols.length; i += per) {
+    const part = cols.slice(i, i + per);
+    const pi = i / per;
+    const cont = pi > 0 || !!spec.continuation;
+    const lab = labelBlock(theme, g, spec.title, spec.en, { cont });
+    const photo = pi === 0 && spec.photo ? `<div style="margin-top:36px">${portrait(spec.photo, g.label, Math.round(Math.min(280, avail * 0.36)))}</div>` : '';
+    const body = single
+      ? `<div style="max-width:${Math.round(st.width)}px">${chunksHtml(theme, part[0]!.chunks, st, align)}</div>`
+      : `<div style="display:flex;gap:${colGap}px;align-items:flex-start">${[0, 1].map((k) => `<div style="flex:0 0 ${Math.floor(colW)}px;min-width:0">${part[k] ? chunksHtml(theme, part[k]!.chunks, st, align) : ''}</div>`).join('')}</div>`;
+    out.push({
+      label: pi === 0 ? spec.label : `${spec.label} (${pi + 1})`,
+      html: page(theme, data, twoCol(g, lab.html + photo, body), { running: spec.running }),
+    });
+  }
+  return out;
+}
+
+/** 작가노트 — 프로필 사진(있으면)은 이름 칸 아래에 한 번 */
+function statementPages(theme: PortfolioTheme, data: PortfolioBookData, statement: string, design: PdfDesign): PortfolioPage[] {
+  return prosePages(theme, data, {
+    title: '작가노트', en: 'ARTIST STATEMENT', label: '작가노트', text: statement,
+    photo: photoPlacement(data, design).statement ? tx(data.user.avatar) : '',
+  });
 }
 
 // ── 캡션 ──
 /**
- * 캡션 줄 수 — 높이 추정과 렌더가 **같은 규칙**을 보게 하는 단일 출처.
- * `title` 은 실제로 제목 줄을 그리는가(= 제목이 입력됐는가), `meta` 는 보조 줄 수.
- */
-/**
  * 캡션 상세도.
- *   full     제목 + [재료 / 크기 / 연도] 세 줄 (칸이 넓을 때 — 도록 관례)
- *   compact  제목 + "재료 · 크기 · 연도" **한 줄** (촘촘한 격자)
+ *   full     제목 + [재료 / 크기] 줄마다 (도록 관례)
+ *   compact  제목 + "재료 · 크기" **한 줄** (가로 용지의 촘촘한 격자 — 두 줄을 쓰면 그 높이를 행 수만큼 문다)
  *   minimal  제목만
- *
- * ⚠️ `compact` 는 장식이 아니라 **자리 문제**다. 세 줄 캡션은 22px×3 + 여백 = 90px 인데,
- *    2행 격자면 그게 **두 번** 들어가 A4 가로(본문 842px)의 32% 를 먹는다. 실측:
- *    4점 격자@A4가로에서 작품 점유가 21% 밖에 안 나왔고 원인이 이거였다.
- *    한 줄로 접으면 같은 지면에서 작품이 28% 로 커진다. 정보는 하나도 안 버린다.
  */
 export type CaptionDetail = 'full' | 'compact' | 'minimal';
 
@@ -1257,455 +1374,582 @@ export type CaptionDetail = 'full' | 'compact' | 'minimal';
 let captionStyle: CaptionStyle = 'kr';
 /** 이번 문서가 작품 가격을 싣는가 — captionStyle 과 같은 방식(`buildPortfolioPages` 가 시작할 때 정한다) */
 let showPriceInCaption = false;
-const tx = (v?: string | null) => String(v ?? '').trim();
 
 /**
- * 캡션 조각 — 렌더와 높이 추정이 **같은 규칙**을 보게 하는 단일 출처.
+ * 캡션 조각 — 렌더와 높이 계산이 **같은 규칙**을 보게 하는 단일 출처.
  *
  *   head   첫 줄. 국내식이면 **"작품명, 연도"**(둘 다 있을 때), 해외식이면 작품명. 제목이 없으면 연도(국내식)만.
  *   meta   보조 줄들. 국내식 [재료, 크기] / 해외식 [재료, 크기, 연도]. compact 는 그걸 한 줄로(" · ").
  *   status 판매 상태(Sold/비매). 제목도 연도도 없고 상태만 있으면 상태가 첫 줄 자리를 대신한다.
  *
+ * ⚠️ **제목이 없으면 제목 줄 자체를 그리지 않는다.** `artworkTitle()` 은 빈 제목에 '무제' 를 돌려주므로 그대로 쓰면
+ *    캡션이 '무제' 로 도배된다(작품 정보를 하나도 안 적은 작가가 75명 중 47명이다). 편집 화면은 반대다 — 거기선 빠진 걸 보여줘야 한다.
  * ⚠️ 국내 관례(creative-canvas·월간미술)는 연도가 재료·크기 **앞**이다. 공개 홈페이지 `museumCaption` 과 같은 순서라
  *    두 화면이 같은 캡션을 낸다. 해외 공모용은 `design.captionStyle='intl'`.
  */
-function captionParts(a: PortfolioImage, detail: CaptionDetail | boolean) {
-  const d: CaptionDetail = detail === true ? 'minimal' : detail === false ? 'full' : detail;
+function captionParts(a: PortfolioImage, detail: CaptionDetail = 'full') {
   const title = tx(a.title), year = displayYear(a.year), medium = tx(a.medium), size = tx(a.sizeText);
   const kr = captionStyle === 'kr';
   const head = kr ? (title && year ? `${title}, ${year}` : title || year) : title;
-  const status = !!statusLabel(a);
+  const status = statusLabel(a) ?? '';
   // 가격(2026-10-15) — 작가가 [작품] 탭에서 켰을 때만, 판매완료·비매는 빼고. 늘 **마지막 줄**이다(관례: 작품 정보 다음에 가격)
   const price = showPriceInCaption ? priceLabel(a, captionStyle) : null;
   const fullMeta = (kr ? [medium, size] : [medium, size, year]).filter(Boolean);
-  const meta = d === 'minimal'
+  const meta = detail === 'minimal'
     ? (price ? [price] : [])                                                   // '제목만' 이어도 가격을 켰으면 가격은 싣는다
-    : d === 'compact'
+    : detail === 'compact'
       ? ([...fullMeta, price].filter(Boolean).length ? [[...fullMeta, price].filter(Boolean).join(' · ')] : [])
       : [...fullMeta, ...(price ? [price] : [])];
-  // 제목을 한 줄로 자르는가 — 목록('제목만')이거나 보조 줄이 없을 때. 렌더(captionHtml)와 높이 추정이 같이 본다
-  const oneLine = d === 'minimal' || meta.length === 0;
-  // 제목 줄을 그리는가 — head 가 있거나(상태만 있으면 상태가 그 자리)
-  return { head, title: !!head, status, meta, oneLine, titleLines: head || status ? 1 : 0, empty: !head && !status && meta.length === 0 };
+  return { head, status, meta, empty: !head && !status && meta.length === 0 };
 }
 
-/** 라벨 블록(뮤지엄 라벨)용 줄 — 제목은 따로 크게 쓰고, 나머지를 관례 순서로. 가격은 맨 끝 */
-function labelLines(a: PortfolioImage): string[] {
-  const year = displayYear(a.year), medium = tx(a.medium), size = tx(a.sizeText);
-  const price = showPriceInCaption ? priceLabel(a, captionStyle) : null;
-  return [...(captionStyle === 'kr' ? [year, medium, size] : [medium, size, year]), price].filter((v): v is string => !!v);
-}
+interface CapSize { title: number; titleL: number; meta: number; metaL: number; gap: number }
+/** 한 점 쪽 · 여러 점 쪽 · 작품 목록 */
+const CAP_ONE: CapSize = { title: 19, titleL: 27, meta: 14.5, metaL: 23, gap: 5 };
+const CAP_MANY: CapSize = { title: 17, titleL: 24, meta: 13.5, metaL: 21, gap: 4 };
 
-/** 캡션 블록(제목·보조 줄) 높이 — 격자·대형·옆칸이 같은 산수를 본다 */
-function captionBlockH(a: PortfolioImage): number {
-  const cp = captionParts(a, false);
-  return cp.empty ? 0 : CAP_TOP + cp.titleLines * CAP_TITLE_LINE + cp.meta.length * CAP_META_LINE;
-}
-
-function captionHtml(theme: PortfolioTheme, a: PortfolioImage, align: 'center' | 'left', detail: CaptionDetail | boolean = 'full'): string {
-  const st = statusLabel(a);
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
+/** 캡션의 높이 — 줄바꿈까지 센다 */
+function captionH(theme: PortfolioTheme, a: PortfolioImage, w: number, size: CapSize, detail: CaptionDetail = 'full'): number {
   const p = captionParts(a, detail);
-  // ⚠️ **제목이 없으면 제목 줄 자체를 그리지 않는다.** `artworkTitle()` 은 빈 제목에 '무제' 를
-  //    돌려주므로 그대로 쓰면 캡션이 '무제' 로 도배된다 — 실서버 작품 372점 중 제목이 있는 건
-  //    10점(2.7%) 뿐이고, **361점(97%)은 제목·재료·크기·연도가 전부 비어 있다**.
-  //    26점짜리 포트폴리오가 26쪽 내내 '무제' 한 단어만 달고 나왔다(2026-08-31 실데이터 확인).
-  //    공개 홈페이지는 이미 `hasTitle()` 로 걸러 왔는데 PDF 만 안 걸렀다 — 규칙을 맞춘다.
-  //    (편집 화면은 반대다 — 거기선 '무제'/'정보 없음' 을 보여줘야 작가가 빠진 걸 안다)
+  if (p.empty) return 0;
+  const width = Math.max(60, w);
+  const headText = [p.head, p.status ? `● ${p.status}` : ''].filter(Boolean).join('   ');
+  const t = headText ? countLines(headText, dispText(theme, size.title), width) : 0;
+  const m = p.meta.reduce((n, l) => n + countLines(l, bodyText(theme, size.meta), width), 0);
+  return t * size.titleL + (m ? size.gap : 0) + m * size.metaL;
+}
+
+/** 캡션 — 위 여백은 부르는 쪽이 준다 */
+function captionHtml(theme: PortfolioTheme, a: PortfolioImage, align: 'center' | 'left', size: CapSize, detail: CaptionDetail = 'full'): string {
+  const p = captionParts(a, detail);
   if (p.empty) return '';
-  const badge = st
-    ? `<span style="font-size:12px;font-weight:700;color:${theme.accent};letter-spacing:0.06em">● ${esc(st)}</span>`
-    : '';
-  // ⚠️ 목록(minimal)에서는 제목을 **한 줄로 잘라야 한다.** 6점 격자는 행이 3줄이라 캡션 높이를
-  //    행 수만큼 물고, 긴 제목이 두 줄로 접히면 그것만으로 지면의 7% 가 사라진다(실측: 칸 301→274px).
-  //    목록에 붙는 건 도록 캡션이 아니라 **라벨**이라 한 줄이 관례에도 맞다.
-  const oneLine = p.oneLine
-    ? 'display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;'
+  // 판매 상태는 제목과 같은 줄 끝에 — 판매중은 적지 않는다(`statusLabel`)
+  const badge = p.status ? `<span style="font-family:${theme.bodyFont ?? SANS};font-size:13px;font-weight:700;color:${theme.accent};white-space:nowrap">● ${esc(p.status)}</span>` : '';
+  const title = p.head || badge
+    ? `<div style="font-family:${theme.display};font-size:${size.title}px;line-height:${size.titleL}px;font-weight:${titleWeight(theme)};color:${theme.ink};${WRAP}">${esc(p.head)}${badge ? `${p.head ? '<span style="display:inline-block;width:10px"></span>' : ''}${badge}` : ''}</div>`
     : '';
   // 글자 사이를 벌리지 않는다 — 넓은 자간의 작은 회색 글은 '템플릿'으로 읽힌다(2026-09-16 미적 비평).
-  const titleLine = p.title
-    ? `<div style="${oneLine}font-size:17px;font-weight:${isSerif ? 400 : 600};font-family:${theme.display};letter-spacing:${isSerif ? '0.02em' : '-0.01em'};overflow-wrap:anywhere">
-        ${esc(p.head)}${badge ? `<span style="margin-left:10px">${badge}</span>` : ''}
-      </div>`
-    : (badge ? `<div>${badge}</div>` : '');
-  const meta = p.meta
-    .map((l) => `<div style="margin-top:5px;font-size:13px;color:${theme.sub};letter-spacing:0.01em">${esc(l)}</div>`)
-    .join('');
-  return `<div style="text-align:${align};margin-top:${CAP_TOP}px">${titleLine}${meta}</div>`;
+  const meta = p.meta.length
+    ? `<div style="${title ? `margin-top:${size.gap}px;` : ''}font-size:${size.meta}px;line-height:${size.metaL}px;color:${theme.sub};${WRAP}">${p.meta.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`
+    : '';
+  return `<div style="text-align:${align}">${title}${meta}</div>`;
 }
 
-// ── 작품 페이지 ──
-// ── 작품 페이지 (밀도 기반 일반 그리드) — 판형×밀도×설명을 한 로직으로 ──
-// 높이 안전: 페이지는 height:avail 고정, 행/칸이 그 안을 나눠 갖고 이미지는 imgH 로 못박는다
-// (캡션 높이는 captionH 실측표 + 설명 2줄). overflow 회귀는 e2e/_pdfaudit.mjs(실측)로 잡는다.
-const DESC_LINE_H = 21;
+// ── 작품 설명 ──
+/** 이 작품에서 실을 설명 — 싣기를 껐거나 안 썼으면 빈 글 */
+const descOf = (a: PortfolioImage, design: PdfDesign) => (design.desc === 'none' ? '' : String(a.description ?? '').trim());
+const DESC: ProseSize = [15.5, 28, 14];
+const DESC_SIDE: ProseSize = [16, 29, 14];
 
-/** 짧은 설명(2줄) — 폭 기준 글자수로 잘라 2줄을 넘지 않게(조용한 잘림 방지).
- *  `block` = 글상자 위치(center 면 좁은 상자 가운데).
- *  ⚠️⚠️ **설명은 본문 정렬(proseAlign)을 따르지 않는다** (2026-09-13). 캡션의 일부지 읽는 글이 아니다.
- *     ① 가운데 캡션인데 설명만 왼쪽이면 **그 한 줄만 페이지 중심에서 밀려 보인다**
- *        (가운데 놓인 640px 상자 안에서 왼쪽에 붙기 때문).
- *     ② 양쪽맞춤을 따르게 두면 **300px 짜리 옆 캡션 칸에서 낱말 사이가 벌어진다** —
- *        양쪽맞춤은 한 줄이 충분히 길 때만 예쁘다.
- *     그래서 캡션이 가운데면 가운데, 아니면 왼쪽. 본문 정렬은 산문 페이지·라벨 설명에서만 쓴다.
- *  옛 주석은
- *  양쪽맞춤 선택이 작품설명에 안 먹던 문제(세로 지적). 캡션(제목·재료)은 별도(worksCaption). */
-const DESC_FONT = 12.5;
 /**
- * 작품 설명을 **자르지 않고 나눈다** — 들어가는 만큼만 돌려주고 남는 건 `rest` 로 넘긴다.
- * 부르는 쪽이 `rest` 를 뒤 글 페이지로 잇는다. 옛 `shortDescHtml` 은 2줄로 **잘라 `…`** 를 붙였다.
+ * 설명을 **자르지 않고 나눈다** — 들어가는 만큼만 그리고 남는 글은 `rest` 로 넘긴다(부르는 쪽이 뒤 이야기 쪽으로 잇는다).
+ * ⚠️ 정렬은 본문 정렬(proseAlign)이 아니라 **왼쪽**이다 — 캡션의 일부지 읽는 글이 아니고, 좁은 칸에서 양쪽 맞춤은 낱말 사이가 벌어진다.
  */
-function descSplit(text: string | null | undefined, cellW: number, maxLines: number): { head: string; rest: string; lines: number } {
-  const t = String(text ?? '').trim();
-  if (!t) return { head: '', rest: '', lines: 0 };
-  const paras = proseText(t).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
-  const pages = splitParagraphs(paras, Math.max(1, maxLines) * DESC_LINE_H, 1e9, DESC_FONT, DESC_LINE_H, cellW, 4);
-  const head = (pages[0] ?? []).join('\n\n');
-  const rest = pages.slice(1).flat().join('\n\n');
-  const lines = head ? Math.ceil(estimateParaH(head, DESC_FONT, DESC_LINE_H, cellW, 0) / DESC_LINE_H) : 0;
-  return { head, rest, lines };
+function descBlock(theme: PortfolioTheme, text: string, w: number, maxH: number, size: ProseSize = DESC): { html: string; h: number; rest: string } {
+  if (!text) return { html: '', h: 0, rest: '' };
+  const st = flowStyle(theme, size, w);
+  const paras = toParas(text);
+  const whole = proseHeight(paras, st);
+  if (whole <= maxH + 0.5) {
+    return { html: chunksHtml(theme, paras.map((p) => ({ text: p, head: true, tail: true, cut: false })), st, 'left'), h: whole, rest: '' };
+  }
+  if (maxH < size[1] * 2) return { html: '', h: 0, rest: text };
+  const cols = flowText(paras, st, (c) => (c === 0 ? maxH : 1e9));
+  return {
+    html: chunksHtml(theme, cols[0]!.chunks, st, 'left'), h: cols[0]!.used,
+    rest: cols.slice(1).flatMap((c) => c.chunks.map((x) => x.text)).join('\n\n'),
+  };
 }
 
-/**
- * 설명 블록. ⚠️ 정렬은 **본문 정렬(proseAlign)을 따르지 않는다** — 캡션의 일부지 읽는 글이 아니다.
- *  ①가운데 캡션인데 설명만 왼쪽이면 그 한 줄만 페이지 중심에서 밀려 보인다
- *  ②양쪽맞춤을 따르면 300px 짜리 옆 캡션 칸에서 낱말 사이가 벌어진다
- */
-function descHtml(theme: PortfolioTheme, text: string, block: 'center' | 'left' = 'left'): string {
-  if (!text) return '';
-  const box = block === 'center' ? 'margin-left:auto;margin-right:auto;max-width:min(100%,640px);' : '';
-  const body = text.split('\n\n').map((t) =>
-    `<p style="margin:0 0 6px;font-size:${DESC_FONT}px;line-height:1.6;color:${theme.sub};text-align:${block === 'center' ? 'center' : 'left'};word-break:keep-all;overflow-wrap:anywhere">${esc(t).replace(/\n/g, '<br/>')}</p>`).join('');
-  return `<div style="margin-top:${CAP_DESC_TOP}px;${box}">${body}</div>`;
+/** 이야기 쪽 — 한 쪽에 다 못 실은 설명의 나머지 */
+function storyPages(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, rest: string, running?: string): PortfolioPage[] {
+  if (!rest) return [];
+  const name = artworkTitle(a);
+  return prosePages(theme, data, { title: name, en: 'NOTE', label: `${name} 이야기`, text: rest, continuation: true, running })
+    .map((p) => ({ ...p, kind: 'prose' as const }));
 }
 
+// ── 작품 놓기 ──
 /**
- * 격자 페이지의 **공유 기하**. 페이지마다 따로 계산하면 같은 설정인데 장마다 작품 크기가
- * 달라져 책이 흔들린다(§27 일관성). 그래서 기준 비율은 **포트폴리오 전체**에서 한 번 뽑는다.
+ * 쪽들이 공유하는 기하. 격자의 칸 높이는 **책 전체**의 중앙 비율에서 한 번 뽑는다 — 쪽마다 따로 정하면
+ * 같은 설정인데 쪽마다 작품 크기가 달라져 책이 흔들린다(§27).
  */
 export interface GridGeometry {
   /** 작품 → 가로/세로 (사진 실측 → 실치수 → 1.0) */
   aspectOf: (a: PortfolioImage) => number;
+  /** 그 비율이 **사진에서** 나온 것인가 — 아니면 칸 안에 contain 으로만 놓는다 */
+  known: (a: PortfolioImage) => boolean;
   /** 전체 작품의 중앙 비율 — 칸 높이의 기준 */
   median: number;
-  /**
-   * 대형 단독 장의 **캡션 기준선 칸** 높이 — 문서 전체에서 가장 긴 캡션(제목·보조 줄) 높이.
-   * 장마다 제 캡션만큼 잡으면 캡션 위치가 장마다 달라진다(§캡션 기준선). 한 번 재서 전 장이 같이 쓴다.
-   */
-  heroCapZone: number;
-  /**
-   * 포트폴리오의 **모든** 작품. 캡션 예약 높이를 전체에서 뽑으려고 들고 있다.
-   * ⚠️ 페이지의 작품만 보고 예약하면 **장마다 작품 크기가 달라진다** — 실측에서 같은
-   *    4점 격자인데 어느 장은 272px, 어느 장은 294px 였다(캡션 긴 작품이 있는 장만 작아짐).
-   *    격자는 격자여야 한다(§27).
-   */
+  /** 책의 모든 작품 — 격자의 캡션 자리를 책 전체에서 잡는다 */
   all: PortfolioImage[];
 }
 
-/**
- * 격자(2·4·6점) 페이지.
- *
- * ## 예전: 똑같은 칸에 작품을 우겨넣었다
- * 칸은 `cellW × imgH` 로 **고정**이고 작품은 그 안에 contain 됐다. 그래서 세로 그림은
- * 좌우가, 가로 그림은 위아래가 남았다 — 남은 자리에 회색 패널이 그려지니 **비어 있다는 사실이
- * 눈에 보였다**. 같은 크기 칸이 나란히 놓이는 것이 곧 "템플릿을 채웠다"는 인상의 정체다.
- *
- * ## 지금: 행 안에서 **높이를 맞추고 폭을 비율대로** 나눈다 (justified row)
- * 한 행의 작품들이 **같은 높이**를 갖고, 폭은 각자의 비율만큼 가져간다. 그러면
- *   - 칸의 빈 자리가 사라진다(작품이 상자를 정확히 채운다)
- *   - 가로 그림은 넓게, 세로 그림은 좁게 — **크기 차이가 내용에서 나온다**(§9 위계)
- *   - 아래 선이 저절로 맞는다(도록이 실제로 쓰는 방식)
- *
- * ⚠️ 기준 높이는 **가득 찬 행**(maxCols × 전체 중앙비율)에서 뽑는다. 행마다 제 비율로
- *    높이를 정하면 마지막에 한 점만 남았을 때 그 한 점이 혼자 커진다(사용자 지적 "달빛아래만 크게").
- *    행이 기준보다 넓어질 때만 그 행을 줄인다 — 절대 키우지 않는다.
- * ⚠️ 캡션 높이는 칸 **폭**에 달렸는데 폭은 높이에서 나온다(순환). 최대 3회 수렴시키되
- *    캡션 예약은 **본 것 중 최대값**으로만 올린다 — 예약이 커지는 쪽은 안전(작품이 작아질 뿐),
- *    작아지는 쪽은 조용한 잘림이다.
- */
-/**
- * 격자 기하 풀이 — **배치를 그리는 쪽과 고르는 쪽이 같은 계산을 본다**.
- *
- * 자동 편집이 "이 지면에서 2점씩이 나은가 4점씩이 나은가"를 판단하려면 렌더러와 **같은 산수**를
- * 써야 한다. 따로 어림하면 판단과 결과가 어긋난다 — 그게 이 파일이 반복해서 겪은 사고다.
- */
-interface GridSolve { cols: number; rows: number; H: number; capH: number; detail: CaptionDetail; coverage: number }
-
-function solveGrid(per: number, theme: PortfolioTheme, design: PdfDesign, geom: GridGeometry, forceMinimal: boolean): GridSolve {
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const colGap = landscape ? 56 : 44;
-  const rowGap = Math.max(20, Math.round(40 * (theme.page.h / 1414)));
-  // ⚠️ **4점 이상 격자에는 설명을 싣지 않는다** (2026-09-13). 칸마다 요약 두 줄을 예약하면
-  //    행마다 48px 이 더 붙는데, 가로 판형 2행이면 그것만으로 **지면 높이의 47%** 가 캡션 예약이
-  //    된다(실측: 그래서 4점 격자의 작품 지면점유가 14.9% 였다). 설명은 1점·2점 구성에서 읽는다 —
-  //    4점 칸에서 두 줄 요약은 어차피 읽히지도 않는다.
-  // ⚠️ **격자에는 설명을 싣지 않는다.** 자르지 않는 게 원칙인데(§DescDepth) 4점의 설명을 각각
-  //    뒤 장으로 이으면 책이 글 페이지로 뒤덮인다. 설명은 한 장에 한 점인 구성에서만 싣는다.
-  const detail: CaptionDetail = (design.worksCaption === 'minimal' || forceMinimal) ? 'minimal' : per >= 4 ? 'compact' : 'full';
-  const minimalCap = detail === 'minimal';
-
-  const estCaptionH = (a: PortfolioImage, w: number) => {
-    const p = captionParts(a, detail);
-    if (p.empty) return 0;
-    // 제목 줄 수 — 목록('제목만'·메타 없음)은 렌더가 한 줄로 자르므로 추정도 한 줄이다(같은 `oneLine`)
-    const tCap = p.oneLine ? 1 : 3;
-    const tLines = p.title ? Math.min(tCap, Math.max(1, Math.ceil((p.head.length * 17) / w))) : p.titleLines;
-    const mLines = Math.min(5, p.meta.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 13) / w)), 0));
-    return CAP_TOP + tLines * CAP_TITLE_LINE + mLines * CAP_META_LINE + 24; // +24 SAFETY 쿠션
+export function gridGeometry(data: PortfolioBookData): GridGeometry {
+  const aspects = data.aspects ?? null;
+  const cache = new Map<number, { v: number; known: boolean }>();
+  const look = (a: PortfolioImage) => {
+    const hit = cache.get(a.id);
+    if (hit) return hit;
+    const f = artworkFacts(a, aspects);
+    const r = { v: Math.min(4, Math.max(0.25, f.aspect)), known: f.aspectFrom === 'image' && f.aspect >= 0.25 && f.aspect <= 4 };
+    cache.set(a.id, r);
+    return r;
   };
-
-  const arrange = (capH: number) => {
-    let best: { cols: number; rows: number; H: number; score: number } | null = null;
-    for (let cols = 1; cols <= per; cols++) {
-      const rows = Math.ceil(per / cols);
-      const rowBudget = (avail - (rows - 1) * rowGap) / rows;
-      const H = Math.min(rowBudget - capH, (availW - (cols - 1) * colGap) / (cols * geom.median));
-      const cellW = H * geom.median;
-      // 칸이 너무 작으면 캡션이 안 읽히고 작품도 우표가 된다 — 후보에서 뺀다.
-      if (H < 90 || cellW < 150) continue;
-      const area = per * H * cellW;
-      // ⚠️ **면적만 보면 안 된다.** 실측: '2점씩'@A4세로에서 2열×1행(313k)이 1열×2행(304k)보다
-      //    3% 넓다고 뽑혔는데, 결과는 지면 위쪽에 작품 둘이 붙고 **아래 절반이 통째로 비는** 페이지였다.
-      //    남은 여백이 뜻이 있으면 여백이고 없으면 사고다(§16) — 채운 높이를 점수에 넣는다.
-      const usedH = rows * (H + capH) + (rows - 1) * rowGap;
-      const score = area * (0.5 + 0.5 * Math.min(1, usedH / avail));
-      // 근소한 차이(2% 이내)면 **열이 적은 쪽**(먼저 온 후보)을 남긴다 — 결정적이고 차분하다.
-      if (!best || score > best.score * 1.02) best = { cols, rows, H, score };
-    }
-    return best ?? { cols: 1, rows: per, H: 90, score: 0 };
+  const sorted = data.images.map((a) => look(a).v).sort((x, y) => x - y);
+  return {
+    aspectOf: (a) => look(a).v, known: (a) => look(a).known,
+    median: sorted.length ? sorted[Math.floor(sorted.length / 2)]! : 1,
+    all: data.images,
   };
+}
 
-  // 캡션 예약 ↔ 칸 폭의 순환을 수렴시킨다(예약은 최대값으로만 올린다 = 안전한 쪽).
-  // ⚠️ 예약은 **포트폴리오 전체**에서 뽑는다 — 이 장의 작품만 보면 장마다 칸이 달라진다.
-  const src = geom.all;
-  const wide = availW / Math.max(1, Math.min(per, 3));
-  const anyCaption = src.some((a) => estCaptionH(a, wide) > 0);
-  let capH = 0, H = 0, cols = 1, rows = per;
-  for (let pass = 0; pass < 3; pass++) {
-    const w = (a: PortfolioImage) => (H > 0 ? H * geom.aspectOf(a) : wide);
-    const est = Math.max(0, ...src.map((a) => estCaptionH(a, Math.max(80, w(a)))));
-    const next = est === 0 ? 0 : Math.max(minimalCap ? 44 : 60, est);
-    if (next <= capH && pass > 0) break;
-    capH = Math.max(capH, next);
-    const a = arrange(capH);
-    H = a.H; cols = a.cols; rows = a.rows;
+interface Box { w: number; h: number }
+/** 작은 사진을 키우는 한도 — 원본의 1.4배(그 이상은 지면에서 뭉갠다) */
+const UPSCALE = 1.4;
+/** 작품이 놓일 실제 크기 — 칸 안에 비율대로 */
+function fitWork(a: PortfolioImage, maxW: number, maxH: number, geom: GridGeometry): Box {
+  const r = geom.aspectOf(a);
+  let w = Math.min(maxW, maxH * r);
+  const n = naturals.get(a.url);
+  if (n) w = Math.min(w, Math.max(n.w * UPSCALE, 140));
+  return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(w / r)) };
+}
+/**
+ * 그 크기에 놓인 작품. 비율을 아는 사진은 칸을 꽉 채운다(작은 원본도 같은 크기로). 모르면 칸 안에 contain.
+ * ⚠️ `<img>` 에 폭·높이를 둘 다 주지 않는다(html2canvas 가 늘린다) — 칸이 비율대로라 폭만 채우면 높이가 맞는다.
+ */
+const workHtml = (a: PortfolioImage, b: Box, geom: GridGeometry) =>
+  `<div style="flex:0 0 auto;width:${b.w}px;height:${b.h}px;display:flex;align-items:center;justify-content:center">${
+    img(a.url, geom.known(a) ? 'display:block;max-width:100%;min-width:100%' : 'display:block;max-width:100%;max-height:100%')}</div>`;
+
+/**
+ * 작품 아래의 글 한 줄 — [작품 정보 | 설명]. 설명이 없으면 작품 정보만.
+ * 설명이 있으면 늘 왼쪽 정렬, 없으면 [작품] 탭에서 고른 정렬.
+ */
+function captionRow(theme: PortfolioTheme, a: PortfolioImage, w: number, design: PdfDesign, maxH: number, size: CapSize = CAP_ONE): { html: string; h: number; rest: string } {
+  const desc = descOf(a, design);
+  const any = !captionParts(a).empty;
+  if (!desc) {
+    const align = design.worksCaption === 'below' ? 'center' : 'left';
+    return { html: captionHtml(theme, a, align, size), h: captionH(theme, a, w, size), rest: '' };
   }
-  if (!anyCaption) { capH = 0; const a = arrange(0); H = a.H; cols = a.cols; rows = a.rows; }
-  H = Math.max(60, H);
-  return { cols, rows, H, capH, detail, coverage: (per * H * H * geom.median) / (theme.page.w * theme.page.h) };
+  if (!any) {
+    const dw = Math.min(w, 640);
+    const d = descBlock(theme, desc, dw, maxH);
+    return { html: d.html ? `<div style="max-width:${Math.round(dw)}px">${d.html}</div>` : '', h: d.h, rest: d.rest };
+  }
+  if (w < 430) {   // 좁은 자리 — 위아래로
+    const ch = captionH(theme, a, w, size);
+    const d = descBlock(theme, desc, w, maxH - ch - 16);
+    return { html: `${captionHtml(theme, a, 'left', size)}${d.html ? `<div style="margin-top:16px">${d.html}</div>` : ''}`, h: ch + (d.h ? 16 + d.h : 0), rest: d.rest };
+  }
+  const left = Math.round(Math.min(250, w * 0.3)), gap = 36;
+  const ch = captionH(theme, a, left, size);
+  const d = descBlock(theme, desc, w - left - gap, maxH - 1);
+  return {
+    html: `<div style="display:flex;gap:${gap}px;align-items:flex-start"><div style="flex:0 0 ${left}px;min-width:0">${captionHtml(theme, a, 'left', size)}</div><div style="flex:1;min-width:0">${d.html}</div></div>`,
+    h: Math.max(ch, d.h), rest: d.rest,
+  };
+}
+
+/** 옆 칸의 글 — 작품 정보, 가는 선, 설명 */
+function sideText(theme: PortfolioTheme, a: PortfolioImage, w: number, design: PdfDesign, maxH: number, size: CapSize = CAP_ONE, dsize: ProseSize = DESC_SIDE): { html: string; h: number; rest: string } {
+  const desc = descOf(a, design);
+  const ch = captionH(theme, a, w, size);
+  const cap = captionHtml(theme, a, 'left', size);
+  if (!desc) return { html: cap, h: ch, rest: '' };
+  const pre = ch ? 22 + 1 + 20 : 0;
+  const d = descBlock(theme, desc, w, maxH - ch - pre, dsize);
+  return {
+    html: `${cap}${d.html ? (ch ? `<div style="margin-top:22px;padding-top:20px;border-top:1px solid ${theme.line}">${d.html}</div>` : d.html) : ''}`,
+    h: ch + (d.h ? pre + d.h : 0), rest: d.rest,
+  };
+}
+
+/** 한 점을 놓는 방법 하나의 결과 — 크기가 정해진 그림과 글 */
+interface Placed { area: number; rest: string; html: string }
+/** 작품과 글 한 덩어리를 지면 가운데(조금 위)에 */
+const centerBlock = (H: number, inner: string) =>
+  `<div style="height:${H}px;display:flex;flex-direction:column;align-items:center"><div style="flex:46 0 0px"></div>${inner}<div style="flex:54 0 0px"></div></div>`;
+
+/** 가장 큰 h 를 이분탐색 — `ok(h)` 는 h 가 작을수록 참이 되기 쉽다 */
+function largest(lo: number, hi: number, ok: (h: number) => boolean): number | null {
+  if (ok(hi)) return hi;
+  if (!ok(lo)) return null;
+  let a = lo, b = hi;
+  for (let i = 0; i < 8; i++) { const m = (a + b) / 2; if (ok(m)) a = m; else b = m; }
+  return a;
+}
+
+/**
+ * 한 점 — 글을 아래에. 그림과 캡션이 한 덩어리(사이 24px)로 앉는다.
+ * 예전엔 캡션을 지면 바닥에 고정하고 작품은 그 위 빈 칸 가운데에 두어, 작품 정보가 있는 한 점 쪽 99쪽 중 82쪽에서 캡션이 13mm 넘게 떨어져 있었다.
+ */
+function placeBelow(theme: PortfolioTheme, a: PortfolioImage, design: PdfDesign, geom: GridGeometry, maxW: number, maxH: number): Placed {
+  const W = availW(theme), H = availH(theme), gap = 24, pad = 4;
+  const desc = descOf(a, design);
+  // 글줄의 폭 — 그림 폭. 좁은 그림이면 조금 더 넓게(왼쪽 끝은 그림과 같다). 글이 길면(wide) 지면 폭을 다 쓰고 그림도 지면 왼쪽 끝에 맞춘다
+  const rowW = (w: number, wide: boolean) => (wide ? W : desc ? Math.min(Math.max(w, 600), (W + w) / 2) : Math.max(w, Math.min(260, W)));
+  const at = (h: number, wide: boolean) => {
+    const b = fitWork(a, maxW, Math.min(maxH, h), geom);
+    const r = captionRow(theme, a, rowW(b.w, wide), design, H - pad - gap - b.h);
+    return { b, r, over: b.h + (r.h ? gap + r.h : 0) > H - pad };
+  };
+  const ok = (wide: boolean) => (h: number) => { const x = at(h, wide); return !x.r.rest && !x.over; };
+  // 글이 다 실리는 가장 큰 그림을 찾는다. 안 되면 글줄을 넓히고, 그래도 넘치면 나머지를 이야기 쪽으로 잇는다(그림은 지면의 절반쯤)
+  let wide = false;
+  const land = isLandscapePaper(theme);
+  let h = largest(H * (land ? 0.52 : 0.46), H, ok(false));
+  if (h === null && desc) { h = largest(H * (land ? 0.52 : 0.36), H, ok(true)); wide = h !== null; }
+  if (h === null) { wide = !!desc; h = largest(H * 0.2, H * 0.52, (v) => !at(v, wide).over) ?? H * 0.4; }
+  const { b, r } = at(h, wide);
+  const center = !desc && design.worksCaption === 'below';
+  const text = r.html ? `<div style="margin-top:${gap}px;width:${Math.round(center ? Math.max(b.w, 300) : rowW(b.w, wide))}px">${r.html}</div>` : '';
+  return {
+    area: b.w * b.h, rest: r.rest,
+    html: centerBlock(H, `<div style="flex:0 0 auto;width:${wide ? W : b.w}px;display:flex;flex-direction:column;align-items:${center ? 'center' : 'flex-start'}">${workHtml(a, b, geom)}${text}</div>`),
+  };
+}
+
+/** 한 점 — 글을 옆에(그림 바닥선에 맞춰) */
+function placeSide(theme: PortfolioTheme, a: PortfolioImage, design: PdfDesign, geom: GridGeometry, maxW: number, maxH: number, minCol: number): Placed | null {
+  const W = availW(theme), H = availH(theme), gap = isLandscapePaper(theme) ? 56 : 44;
+  let best: Placed | null = null;
+  for (const col of [minCol, Math.round(W * 0.36), Math.round(W * 0.46)]) {
+    if (col < minCol) continue;
+    const b = fitWork(a, Math.min(maxW, W - gap - col), Math.min(maxH, H), geom);
+    const tw = Math.min(W - gap - b.w, Math.max(col, 420));
+    const t = sideText(theme, a, tw, design, H);
+    if (!t.html) return null;
+    const p: Placed = {
+      area: b.w * b.h, rest: t.rest,
+      html: `<div style="height:${H}px;display:flex;gap:${gap}px;align-items:center;justify-content:center">${workHtml(a, b, geom)}<div style="flex:0 0 ${Math.round(tw)}px;min-width:0;min-height:${Math.min(b.h, H)}px;display:flex;flex-direction:column;justify-content:flex-end">${t.html}</div></div>`,
+    };
+    if (!best || (best.rest && !p.rest)) best = p;
+    if (!best.rest) break;
+  }
+  return best;
+}
+
+/** 더 나은 쪽 — 글이 다 실리는 것이 먼저, 그다음 그림이 큰 것. 다만 글을 다 싣느라 그림이 우표만 해지면(지면의 14% 아래) 그쪽을 고르지 않는다 */
+const better = (theme: PortfolioTheme, x: Placed, y: Placed | null): Placed => {
+  if (!y) return x;
+  const least = theme.page.w * theme.page.h * 0.14;
+  const bad = (p: Placed) => !!p.rest || (p.area < least && p.area < Math.max(x.area, y.area) * 0.75);
+  if (bad(x) !== bad(y)) return bad(x) ? y : x;
+  return y.area > x.area * 1.04 ? y : x;
+};
+
+/** 한 점 쪽 */
+function heroWorksPage(
+  theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running: string | undefined,
+  design: PdfDesign, geom: GridGeometry, limit?: { w: number; h: number },
+): PortfolioPage[] {
+  const W = availW(theme), H = availH(theme), land = isLandscapePaper(theme);
+  const maxW = limit?.w ?? W, maxH = limit?.h ?? H;
+  const r = geom.aspectOf(a);
+  const text = !captionParts(a).empty || !!descOf(a, design);
+  const below = placeBelow(theme, a, design, geom, maxW, maxH);
+  let p = below;
+  if (text) {
+    // 가로 용지의 세로·정사각 작품은 글을 옆에 — 아래에 두면 그림이 높이에서 먼저 걸려 좌우가 텅 빈다
+    const side = land ? placeSide(theme, a, design, geom, maxW, maxH, 300) : (H * r + 44 + 250 <= W ? placeSide(theme, a, design, geom, maxW, maxH, 250) : null);
+    if (side) p = land && r < 1.15 && (!side.rest || !!below.rest) ? side : better(theme, below, side);
+  }
+  return [{ label, html: page(theme, data, p.html, { running }) }, ...storyPages(theme, data, a, p.rest, running)];
+}
+
+/**
+ * 작품+설명(뮤지엄 라벨) — 손으로 고르는 배치. 라벨 표식(짧은 잉크 룰)과 큰 제목, 그 아래 정보 한 줄씩.
+ * 라벨을 옆에 둘지 아래에 둘지는 판형이 아니라 **그림이 더 크게 실리는 쪽**으로 가른다.
+ */
+function labelWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  const W = availW(theme), H = availH(theme), land = isLandscapePaper(theme);
+  const year = displayYear(a.year), st = statusLabel(a), desc = descOf(a, design);
+  const price = showPriceInCaption ? priceLabel(a, captionStyle) : null;
+  const lines = [...(captionStyle === 'kr' ? [year, tx(a.medium), tx(a.sizeText)] : [tx(a.medium), tx(a.sizeText), year]), price].filter((v): v is string => !!v);
+  // ⚠️ 제목이 없으면 그 줄을 안 그린다('무제' 금지)
+  const title = hasTitle(a) ? artworkTitle(a) : '';
+  const T = { px: 24, l: 32 }, M = { px: 14.5, l: 25 };
+  const rule = `<div style="width:44px;height:2px;background:${theme.ink};margin-bottom:20px"></div>`;
+  const infoH = (w: number) => 22 + (title ? countLines(title, dispText(theme, T.px), w) * T.l : 0)
+    + (lines.length ? 12 + lines.reduce((n, l) => n + countLines(l, bodyText(theme, M.px), w), 0) * M.l : 0) + (st ? 10 + 20 : 0);
+  const info = `${rule}${title ? `<div style="font-family:${theme.display};font-size:${T.px}px;line-height:${T.l}px;font-weight:${titleWeight(theme)};color:${theme.ink};${WRAP}">${esc(title)}</div>` : ''}`
+    + (lines.length ? `<div style="margin-top:12px;font-size:${M.px}px;line-height:${M.l}px;color:${theme.sub};${WRAP}">${lines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : '')
+    + (st ? `<div style="margin-top:10px;font-size:13px;line-height:20px;font-weight:600;color:${theme.accent}">● ${esc(st)}</div>` : '');
+  const gap = land ? 56 : 44;
+
+  const side = (col: number): Placed => {
+    const b = fitWork(a, W - gap - col, H, geom);
+    const tw = Math.min(W - gap - b.w, Math.max(col, 420));
+    const ih = infoH(tw);
+    const d = descBlock(theme, desc, tw, H - ih - 45, DESC_SIDE);
+    return {
+      area: b.w * b.h, rest: d.rest,
+      html: `<div style="height:${H}px;display:flex;gap:${gap}px;align-items:center;justify-content:center">${workHtml(a, b, geom)}<div style="flex:0 0 ${Math.round(tw)}px;min-width:0;min-height:${Math.min(b.h, H)}px;display:flex;flex-direction:column;justify-content:flex-end">${info}${d.html ? `<div style="margin-top:24px;padding-top:20px;border-top:1px solid ${theme.line}">${d.html}</div>` : ''}</div></div>`,
+    };
+  };
+  const below = (): Placed => {
+    const left = Math.round(Math.min(280, W * 0.3)), dg = 44, top = 32;
+    const at = (h: number) => {
+      const b = fitWork(a, W, h, geom);
+      const room = H - 4 - b.h - top;
+      const d = descBlock(theme, desc, W - left - dg, room - 22);
+      const textH = Math.max(infoH(desc ? left : W), d.h ? d.h + 22 : 0);
+      return { b, d, over: textH > room };
+    };
+    const h = largest(H * 0.42, H, (v) => { const x = at(v); return !x.d.rest && !x.over; }) ?? largest(H * 0.2, H * 0.55, (v) => !at(v).over) ?? H * 0.4;
+    const { b, d } = at(h);
+    const text = desc
+      ? `<div style="display:flex;gap:${dg}px;align-items:flex-start"><div style="flex:0 0 ${left}px;min-width:0">${info}</div><div style="flex:1;min-width:0;padding-top:22px">${d.html}</div></div>`
+      : info;
+    return {
+      area: b.w * b.h, rest: d.rest,
+      html: centerBlock(H, `<div style="flex:0 0 auto">${workHtml(a, b, geom)}</div><div style="flex:0 0 auto;width:100%;margin-top:${top}px">${text}</div>`),
+    };
+  };
+  const r = geom.aspectOf(a);
+  const cols = land ? [300, Math.round(W * 0.38), Math.round(W * 0.46)] : H * r + gap + 260 <= W ? [260, Math.round(W * 0.46)] : [];
+  let best = below();
+  for (const c of cols) { const s = side(c); best = land && r < 1.3 && !s.rest ? s : better(theme, best, s); if (!best.rest) break; }
+  return [{ label, html: page(theme, data, best.html, { running }) }, ...storyPages(theme, data, a, best.rest, running)];
+}
+
+/** 꽉 채우기 — 손으로 고르는 배치. 여백 안에 최대로, 작은 정보 한 줄은 왼쪽 아래 */
+function fullWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string): PortfolioPage[] {
+  const cp = captionParts(a, 'minimal');
+  // 가격을 켰으면 같은 줄 끝에(cp.meta 는 '제목만' 일 때 가격 한 줄뿐이다)
+  const meta = [captionStyle === 'kr' ? cp.head : [cp.head, displayYear(a.year)].filter(Boolean).join(' · '), ...cp.meta].filter(Boolean).join(' · ');
+  return [{ label, html: page(theme, data, `
+    <div style="position:absolute;left:64px;right:64px;top:64px;bottom:${meta ? 110 : 84}px;display:flex;align-items:center;justify-content:center">
+      ${img(a.url, 'max-width:100%;max-height:100%;display:block')}
+    </div>
+    ${meta ? `<div style="position:absolute;left:64px;right:64px;bottom:62px;font-size:14px;line-height:20px;color:${theme.sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(meta)}</div>` : ''}`, { bare: true }) }];
+}
+
+/** 쪽번호가 앉는 자리 — 지면 끝까지 가는 쪽에서도 비워 둔다 */
+const FOOT = 64;
+/** 지면 끝까지 간 작품 아래의 한 줄 — 왼쪽 제목, 오른쪽 재료·크기. 설명이 있으면 [작품 정보 | 설명] */
+function bleedStrip(theme: PortfolioTheme, a: PortfolioImage, design: PdfDesign, maxH: number): { html: string; h: number; rest: string } {
+  const inW = theme.page.w - PAD(theme).x * 2;
+  const cp = captionParts(a);
+  if (descOf(a, design)) return captionRow(theme, a, inW, { ...design, worksCaption: 'left' }, maxH);
+  if (cp.empty) return { html: '', h: 0, rest: '' };
+  const right = cp.meta.join(' · ');
+  const rw = right ? Math.min(inW * 0.55, textWidth(right, bodyText(theme, 14.5)) / 0.97 + 4) : 0;
+  const head = [cp.head, cp.status ? `● ${cp.status}` : ''].filter(Boolean).join('   ');
+  const lines = Math.max(1, head ? countLines(head, dispText(theme, 19), inW - rw - 32) : 0, right ? countLines(right, bodyText(theme, 14.5), rw + 6) : 0);
+  return {
+    html: `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:32px"><div style="min-width:0;font-family:${theme.display};font-size:19px;line-height:27px;font-weight:${titleWeight(theme)};color:${theme.ink};${WRAP}">${esc(cp.head)}${cp.status ? `<span style="display:inline-block;width:10px"></span><span style="font-size:13px;font-weight:700;color:${theme.accent};white-space:nowrap">● ${esc(cp.status)}</span>` : ''}</div>${right ? `<div style="flex:0 0 auto;max-width:${Math.round(rw + 6)}px;text-align:right;font-size:14.5px;line-height:23px;color:${theme.sub};${WRAP}">${esc(right)}</div>` : ''}</div>`,
+    h: lines * 27, rest: '',
+  };
+}
+/** 작은 사진을 지면 폭까지 키우면 뭉갠다 */
+const tooSmallToBleed = (theme: PortfolioTheme, a: PortfolioImage) => { const n = naturals.get(a.url); return !!n && n.w * UPSCALE < theme.page.w; };
+
+/**
+ * 지면 끝까지 — 작품이 지면 폭을 꽉 채운다(**자르지 않고**). 정보는 그림 아래 한 줄, 설명이 있으면 그 줄에 함께.
+ * 폭을 못 채우는 작품(세로로 아주 긴 것)과 글이 아래에 안 들어가는 작품은 여백 있는 한 점 쪽으로 돌아간다 —
+ * 한쪽 변만 지면에 닿은 그림은 잘못 놓인 것으로 보인다.
+ */
+function bleedWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  const { w: PW, h: PH } = theme.page;
+  const x = PAD(theme).x, land = isLandscapePaper(theme), r = geom.aspectOf(a);
+  if (!tooSmallToBleed(theme, a)) {
+    const h = Math.round(PW / r);
+    const t = bleedStrip(theme, a, design, PH);
+    const gap = t.h ? (land ? 22 : 28) : 0;
+    if (h + gap + t.h + FOOT <= PH) {
+      // 크면 위에 붙이고, 낮은 그림은 지면 위쪽 40% 자리에
+      const free = PH - h - gap - t.h - FOOT;
+      const top = free < PH * 0.16 ? 0 : Math.round(free * 0.42);
+      return [{ label, html: page(theme, data, `
+        <div style="position:absolute;left:0;top:${top}px;width:${PW}px">
+          ${workHtml(a, { w: PW, h }, geom)}
+          ${t.html ? `<div style="margin:${gap}px ${x}px 0">${t.html}</div>` : ''}
+        </div>`, { bare: true }) }];
+    }
+    if (land && PH * r + 56 + 250 + x <= PW) {                          // 가로 용지의 세로 작품 — 왼쪽에 높이를 꽉 채워
+      const w = Math.round(PH * r);
+      const tw = PW - w - 56 - x;
+      const s = sideText(theme, a, Math.min(tw, 460), design, PH - 190);
+      return [{ label, html: page(theme, data, `
+        <div style="position:absolute;left:0;top:0">${workHtml(a, { w, h: PH }, geom)}</div>
+        ${s.html ? `<div style="position:absolute;left:${w + 56}px;width:${Math.round(Math.min(tw, 460))}px;bottom:96px">${s.html}</div>` : ''}`, { bare: true, folioLeft: w }) },
+      ...storyPages(theme, data, a, s.rest, running)];
+    }
+  }
+  return heroWorksPage(theme, data, a, label, running, design, geom);
+}
+
+/** 파노라마 둘을 위아래로, 둘 다 지면 폭 끝까지 — 세로 용지에 하나만 놓으면 위아래가 빈다. 못 놓으면 null */
+function bleedPairLayout(theme: PortfolioTheme, a: PortfolioImage, b: PortfolioImage, design: PdfDesign, geom: GridGeometry): { rows: { h: number; text: { html: string; h: number } }[]; gap: number; free: number } | null {
+  const { w: PW, h: PH } = theme.page;
+  if (isLandscapePaper(theme) || [a, b].some((w) => tooSmallToBleed(theme, w))) return null;
+  const gap = 24;
+  const rows = [a, b].map((w) => ({ h: Math.round(PW / geom.aspectOf(w)), text: bleedStrip(theme, w, design, 1e9) }));
+  const free = PH - FOOT - rows.reduce((s, r) => s + r.h + (r.text.h ? gap + r.text.h : 0), 0);
+  return free >= 48 ? { rows, gap, free } : null;
+}
+function bleedPairPage(theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[], label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  const l = bleedPairLayout(theme, items[0]!, items[1]!, design, geom);
+  if (!l) return items.flatMap((a) => bleedWorksPage(theme, data, a, label, running, design, geom).map((p, i) => (i === 0 ? { ...p, works: 1, workIds: [a.id] } : p)));
+  // 남는 높이가 넉넉하면 위·사이·아래를 고르게, 빠듯하면 첫 작품을 지면 위 끝에 붙인다
+  const even = l.free >= 165;
+  const top = even ? Math.round(l.free / 3) : 0, between = even ? Math.round(l.free / 3) : Math.round(l.free * 0.62);
+  const x = PAD(theme).x;
+  return [{ label, html: page(theme, data, `<div style="position:absolute;left:0;top:${top}px;width:${theme.page.w}px">${items.map((a, i) => {
+    const r = l.rows[i]!;
+    return `<div${i ? ` style="margin-top:${between}px"` : ''}>${workHtml(a, { w: theme.page.w, h: r.h }, geom)}${r.text.html ? `<div style="margin:${l.gap}px ${x}px 0">${r.text.html}</div>` : ''}</div>`;
+  }).join('')}</div>`, { bare: true }) }];
+}
+
+/** 가로 작품 둘을 위아래로 — 왼쪽 끝과 폭을 맞춘다. 못 놓으면 null */
+function pairLayout(theme: PortfolioTheme, a: PortfolioImage, b: PortfolioImage, design: PdfDesign, geom: GridGeometry): { W: number; rows: { box: Box; text: { html: string; h: number } }[] } | null {
+  const full = availW(theme), H = availH(theme) - 12, gap = 44, cg = 18;
+  const list = [a, b];
+  const inv = list.reduce((s, x) => s + 1 / geom.aspectOf(x), 0);
+  let W = Math.min(full * 0.921, ...list.map((x) => { const n = naturals.get(x.url); return n ? Math.max(n.w * UPSCALE, 140) : full; }));
+  for (let i = 0; i < 4; i++) {
+    const texts = list.map((x) => captionRow(theme, x, W, design, 1e9));
+    const caps = texts.reduce((s, t) => s + (t.h ? cg + t.h : 0), 0);
+    const fit = (H - gap - caps) / inv;
+    if (fit >= W - 0.5) return { W, rows: list.map((x, k) => ({ box: { w: Math.round(W), h: Math.round(W / geom.aspectOf(x)) }, text: texts[k]! })) };
+    W = Math.floor(fit);
+    if (W < full * 0.64) return null;
+  }
+  return null;
+}
+function pairWorksPage(theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[], label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  const H = availH(theme);
+  const l = pairLayout(theme, items[0]!, items[1]!, design, geom);
+  if (!l) return gridWorksPage(theme, data, items, label, running, 'duo', design, geom);
+  const used = l.rows.reduce((s, r) => s + r.box.h + (r.text.h ? 18 + r.text.h : 0), 0);
+  // 남는 높이의 절반쯤만 사이에 — 전부 벌리면 두 작품이 따로 논다
+  const between = Math.round(Math.min(H * 0.09, Math.max(44, (H - used) * 0.45)));
+  return [{ label, html: page(theme, data, centerBlock(H, `<div style="flex:0 0 auto;width:${Math.round(l.W)}px;display:flex;flex-direction:column;gap:${between}px">${
+    items.map((a, i) => `<div>${workHtml(a, l.rows[i]!.box, geom)}${l.rows[i]!.text.html ? `<div style="margin-top:18px">${l.rows[i]!.text.html}</div>` : ''}</div>`).join('')}</div>`), { running }) }];
+}
+
+/** 두 점을 [그림 | 글] 줄로 — 설명을 다 싣느라 쪽이 두 배로 늘지 않게 */
+function rowsLayout(theme: PortfolioTheme, items: PortfolioImage[], design: PdfDesign, geom: GridGeometry): { col: number; gap: number; rows: { box: Box; text: { html: string; h: number } }[]; used: number } | null {
+  const W = availW(theme), H = availH(theme);
+  const col = Math.round(Math.min(440, W * 0.527)), gap = Math.round(Math.min(44, W * 0.053));
+  const tw = W - col - gap;
+  if (tw < 260) return null;
+  const rows = items.map((a) => {
+    const text = sideText(theme, a, tw, design, 1e9, CAP_ONE, DESC);
+    return { box: fitWork(a, col, Math.min(530, (H - 36) / items.length), geom), text };
+  });
+  const used = rows.reduce((s, r) => s + Math.max(r.box.h, r.text.h), 0);
+  if (used > H - 36 * (items.length - 1)) return null;
+  return { col, gap, rows, used };
+}
+function rowsWorksPage(theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[], label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  const H = availH(theme);
+  const l = rowsLayout(theme, items, design, geom);
+  if (!l) return items.flatMap((a) => heroWorksPage(theme, data, a, label, running, design, geom).map((p, i) => (i === 0 ? { ...p, works: 1, workIds: [a.id] } : p)));
+  return [{ label, html: page(theme, data, `<div style="height:${H}px;display:flex;flex-direction:column;justify-content:space-evenly">${items.map((a, i) => {
+    const r = l.rows[i]!;
+    return `<div style="display:flex;gap:${l.gap}px;align-items:flex-end"><div style="flex:0 0 ${l.col}px;display:flex;justify-content:flex-start">${workHtml(a, r.box, geom)}</div><div style="flex:1;min-width:0">${r.text.html}</div></div>`;
+  }).join('')}</div>`, { running }) }];
+}
+
+// ── 여러 점 (2·4·6) ──
+// ## 칸이 아니라 **줄**에 맞춘다
+// 같은 크기 칸에 작품을 우겨넣으면 세로 그림은 좌우가, 가로 그림은 위아래가 남는다. 한 줄의 작품이 **같은 높이**를 갖고 폭은 비율만큼 가져간다.
+// ⚠️ 열의 폭은 **쪽 단위로 한 번**(그 열에 오는 작품들의 최대 비율) — 줄마다 다시 나누면 이음매와 좌우 끝이 줄마다 어긋나 '삐뚤빼뚤'하다(2026-08-31 지적).
+//    똑같이 나누면 제일 넓은 작품 하나가 나머지를 다 끌어내린다(§45b).
+// ⚠️ 칸 높이의 기준(H)은 **책 전체**에서 한 번 푼다. 쪽에서는 줄어들기만 한다.
+const take = (items: PortfolioImage[], sizes: number[]): PortfolioImage[][] => {
+  const out: PortfolioImage[][] = [];
+  let i = 0;
+  for (const s of sizes) { out.push(items.slice(i, i + s)); i += s; }
+  return out;
+};
+interface GridSolve { cols: number; rows: number; H: number; capH: number; detail: CaptionDetail; coverage: number }
+const gridGaps = (theme: PortfolioTheme) => ({ col: isLandscapePaper(theme) ? 48 : 36, row: Math.max(24, Math.round(48 * (theme.page.h / 1414))) });
+const CAP_GAP = 16;
+
+/** 격자 기하 풀이 — **그리는 쪽과 고르는 쪽이 같은 계산을 본다**(따로 어림하면 판단과 결과가 어긋난다) */
+function solveGrid(per: number, theme: PortfolioTheme, design: PdfDesign, geom: GridGeometry): GridSolve {
+  const H = availH(theme), W = availW(theme), g = gridGaps(theme);
+  const detail: CaptionDetail = design.worksCaption === 'minimal' ? 'minimal' : isLandscapePaper(theme) && per >= 4 ? 'compact' : 'full';
+  // 캡션 자리는 책 전체에서 — 다만 유난히 긴 제목 하나가 책 전체의 격자를 줄이지 않게 열에 아홉이 들어가는 값으로(그 쪽만 조금 줄어든다)
+  const reserve = (cellW: number) => {
+    const hs = geom.all.map((a) => captionH(theme, a, Math.max(90, cellW * Math.min(1.6, geom.aspectOf(a) / geom.median)), CAP_MANY, detail)).sort((x, y) => x - y);
+    const h = hs.length ? hs[Math.floor((hs.length - 1) * 0.9)]! : 0;
+    return h ? CAP_GAP + h + 4 : 0;
+  };
+  let best: (GridSolve & { score: number }) | null = null;
+  for (let cols = 1; cols <= per; cols++) {
+    const rows = Math.ceil(per / cols);
+    const cell = (W - (cols - 1) * g.col) / cols;
+    let capH = reserve(cell), h = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      h = Math.min((H - (rows - 1) * g.row) / rows - capH, cell / geom.median);
+      const next = reserve(h * geom.median);
+      if (next <= capH) break;
+      capH = next;
+    }
+    const cellW = h * geom.median;
+    if (h < 90 || cellW < 140) continue;                                // 칸이 이만큼 작으면 캡션도 작품도 안 읽힌다
+    const usedH = rows * (h + capH) + (rows - 1) * g.row;
+    // 면적만 보면 지면 위쪽에 붙고 아래 절반이 통째로 비는 배열이 이긴다 — 채운 높이를 함께 본다
+    const score = per * h * cellW * (0.5 + 0.5 * Math.min(1, usedH / H));
+    if (!best || score > best.score * 1.02) best = { cols, rows, H: h, capH, detail, score, coverage: (per * h * cellW) / (theme.page.w * theme.page.h) };
+  }
+  return best ?? { cols: 1, rows: per, H: 90, capH: 0, detail, coverage: 0 };
 }
 
 function gridWorksPage(
   theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[],
-  label: string, running: string | undefined, composition: WorksLayout, design: PdfDesign, geom: GridGeometry,
+  label: string, running: string | undefined, composition: 'duo' | 'grid' | 'index', design: PdfDesign, geom: GridGeometry,
 ): PortfolioPage[] {
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const per = WORKS_PER_PAGE[composition];
-
-  const colGap = landscape ? 56 : 44;
-  // ⚠️ 행 사이 여백은 **지면 높이에 비례**해야 한다. 격자는 작품이 높이로 제한되므로 세로 여백이
-  //    곧 작품 크기다 — 40px 은 A4 세로(1414)에서 2.8% 지만 와이드(900)에서는 4.4% 다.
-  const rowGap = Math.max(20, Math.round(40 * (theme.page.h / 1414)));
-  // 인덱스(6점)는 칸이 작아 캡션은 제목만·설명 없음(강제 minimal)
-  const isIndex = composition === 'index';
-  const capAlign: 'center' | 'left' = design.worksCaption === 'left' ? 'left' : 'center';
-  // ⚠️ 배열·칸 높이·캡션 예약은 **정원(per) 기준으로 한 번만** 푼다(장마다 다시 풀면 쪽마다
-  //    작품 크기가 달라진다, §27). 자동 편집이 구성을 고를 때도 **이 함수를 그대로** 부른다.
-  const { cols, H, detail } = solveGrid(per, theme, design, geom, isIndex);
-  // 행 자체를 균형 있게 나눈다 — 3열 격자에 4점이면 [3,1] 이 아니라 [2,2].
-  const rowsItems = take(items, balancedSplit(items.length, cols));
-
-  const cell = (a: PortfolioImage, w: number, h: number) => `
-    <div style="flex:0 0 ${Math.round(w)}px;max-width:${Math.round(w)}px;min-width:0;display:flex;flex-direction:column;justify-content:flex-start">
-      <div style="height:${Math.round(h)}px;width:100%;display:flex;align-items:center;justify-content:center">
-        ${img(a.url, `max-width:100%;max-height:100%;object-fit:contain;display:block`)}
-      </div>
-      ${captionHtml(theme, a, capAlign, detail)}
-    </div>`;
-
-  // ── 세로 기준선(칼럼)에 맞춘다 ────────────────────────────────────────
-  // ⚠️ 예전엔 한 행의 작품을 **폭만큼만 차지하게 붙여 놓고 행 전체를 가운데 정렬**했다.
-  //    그러면 행마다 총 폭이 달라(비율 합이 다르니까) 좌우 끝과 작품 사이 이음매가
-  //    장마다 제각각인 자리에 와서 **삐뚤빼뚤해 보인다**(사용자 지적).
-  //    지금은 열을 **같은 폭의 칸(track)** 으로 고정하고 작품을 그 안에서 가운데 둔다 —
-  //    이음매와 좌우 끝이 모든 행에서 같은 x 에 온다. 작품 크기는 여전히 비율을 따르므로
-  //    (칸을 채우는 게 아니라 칸 안에 놓는다) 위계는 그대로다.
-  // ⚠️ 칸보다 넓어지는 작품이 있으면 **그 행만** 높이를 낮춰 칸에 들어오게 한다.
-  //    행 전체를 늘려 맞추면(justify) 다시 이음매가 어긋난다.
-  // ⚠️⚠️ **칸 폭을 똑같이 나누지 말 것 — 그 행에서 제일 넓은 작품이 나머지를 다 끌어내린다.**
-  //    예전엔 본문 폭을 점수로 균등 분할하고(`trackW`) 행 높이를 `trackW / 제일넓은비율` 로 잡았다.
-  //    그러면 파노라마 한 점이 섞인 행은 **모두가 그 점에 맞춰 납작해지고**, 좁은 작품 옆에는
-  //    쓰지 않는 폭이 그대로 남는다. 실측(실서버 3명 × 판형 3): 4점 격자의 작품 지면점유가
-  //    **13~33%** 였다(골든 56%). 가로 판형 한 행에 4점이면 8% 까지 떨어졌다.
-  //    ⚠️ 그렇다고 **행마다 비율 합으로 폭을 나누면 안 된다** — 그건 2026-08-31 에 사용자가
-  //    "삐뚤빼뚤하다"고 지적한 그 구성이다(행마다 총 폭이 달라 좌우 끝과 이음매가 제각각).
-  //    그래서 **열 폭을 페이지 단위로 한 번** 정한다: 각 열의 폭은 그 열에 오는 작품들의
-  //    **최대 비율**을 따른다. 모든 행이 같은 열 폭을 쓰므로 이음매·좌우 끝은 그대로 맞고,
-  //    폭이 비율을 따르므로 낭비가 사라진다(실측 33% → 40%, 가로 8% → 18%).
-  const colAspect: number[] = [];
-  for (const r of rowsItems) r.forEach((a, i) => { colAspect[i] = Math.max(colAspect[i] ?? 0, geom.aspectOf(a)); });
-  const sumAspect = colAspect.reduce((s, v) => s + v, 0) || 1;
-  const rowH = Math.max(60, Math.min(H, (availW - (colAspect.length - 1) * colGap) / sumAspect));
-  const rowHtml = (r: PortfolioImage[]) => `
-    <div style="display:flex;gap:${colGap}px;align-items:flex-start;justify-content:center;width:100%">${
-      r.map((a, i) => {
-        const track = Math.round((colAspect[i] ?? 1) * rowH);
-        return `<div style="flex:0 0 ${track}px;max-width:${track}px;display:flex;justify-content:center">${
-          cell(a, rowH * geom.aspectOf(a), rowH)}</div>`;
-      }).join('')}</div>`;
-  const inner = `
-    <div style="display:flex;flex-direction:column;gap:${rowGap}px;height:${avail}px;justify-content:center">
-      ${rowsItems.map(rowHtml).join('')}
-    </div>`;
-  return [{ label, html: page(theme, data, inner, { running: running || undefined }) }];
-}
-
-/**
- * 시리즈 여는 장 — **제목·소개 + 대표작 한 점**을 한 장에.
- *
- * ## 왜
- * 예전엔 시리즈마다 [소개만 있는 장] + [작품 첫 장] 이 따로 나왔다. 소개는 대개 한두 문장이라
- * 그 장의 3분의 2가 빈 채로 남았고, 시리즈가 다섯이면 **거의 빈 장이 다섯**이었다
- * (실측 마은영 23쪽 중 5쪽). 빈 자리를 장식으로 메우지 않고(§17) **그 자리가 일을 하게** 한다 —
- * 잡지·도록의 장 여는 페이지가 정확히 이 구성이다(제목 + 대표 도판).
- *
- * ⚠️ 소개가 길어 그림 자리가 안 남으면 **null 을 돌려** 예전처럼 글 페이지로 보낸다.
- *    억지로 한 장에 넣으면 글이 잘린다(이 파일이 반복해 겪은 사고).
- * ⚠️ 자동 편집에서만 쓴다 — 수동은 사용자가 고른 구성이 곧 의도라 첫 작품을 마음대로
- *    다른 배치로 바꾸지 않는다(§32).
- */
-function seriesOpenerPage(
-  theme: PortfolioTheme, data: PortfolioBookData, name: string, note: string,
-  work: PortfolioImage | undefined, design: PdfDesign, geom: GridGeometry,
-): PortfolioPage | null {
-  if (!work?.url) return null;
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
-  const paras = proseText(note).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
-
-  const colW = landscape ? Math.round(availW * 0.34) : proseColW(PROSE_FONT, availW);
-  const titlePx = fitTitle(name, landscape ? 44 : 50, colW, 3, 28);
-  const noteH = paras.reduce((h, t) => h + estimateParaH(t, PROSE_FONT, PROSE_LINE, colW, 16), 0);
-  const headH = 14 + 16 + Math.ceil((name.length * titlePx) / colW) * Math.round(titlePx * 1.2) + 26 + noteH + 16;
-
-  const cp = captionParts(work, false);
-  const capH = cp.empty ? 0 : CAP_TOP + cp.titleLines * CAP_TITLE_LINE + cp.meta.length * CAP_META_LINE + 16;
-  const gap = landscape ? 56 : 40;
-
-  // 머리 — 회색 라벨 · 제목 · 소개. 강조색 막대는 쓰지 않는다(글 장 공통 문법).
-  const head = `
-    <div style="${eyebrowCss(theme)}">SERIES</div>
-    <div style="margin-top:16px;${proseTitleCss(theme, titlePx)}">${esc(name)}</div>
-    <div style="margin-top:26px">${paras.map((t) => `<p style="${proseParaCss(theme, PROSE_FONT, PROSE_LINE, 16)}">${esc(t).replace(/\n/g, '<br/>')}</p>`).join('')}</div>`;
-  void isSerif;
-
-  const shot = (w: number, h: number) => `
-    <div style="width:${Math.round(w)}px;display:flex;flex-direction:column">
-      <div style="height:${Math.round(h)}px;width:100%;display:flex;align-items:center;justify-content:center">
-        ${img(work.url, 'max-width:100%;max-height:100%;object-fit:contain;display:block')}
-      </div>
-      ${captionHtml(theme, work, 'center')}
-    </div>`;
-
-  const a = geom.aspectOf(work);
-  if (landscape) {
-    const imgW = availW - colW - gap;
-    const h = Math.min(avail - capH, imgW / a);
-    if (h < 200) return null;
-    // 글은 윗선에 걸고, 그림은 오른쪽 칸 가운데
-    return { label: `${name} 소개`, html: page(theme, data, `
-      <div style="display:flex;gap:${gap}px;align-items:flex-start;height:${avail}px">
-        <div style="width:${colW}px;flex:0 0 ${colW}px">${head}</div>
-        <div style="flex:1;min-width:0;height:${avail}px;display:flex;align-items:center;justify-content:center">${shot(Math.min(imgW, h * a), h)}</div>
-      </div>`, { running: name }) };
-  }
-  const h = Math.min(avail - headH - gap - capH, availW / a);
-  // 그림이 이만큼도 안 남으면 여는 장으로 삼을 이유가 없다 — 글 페이지로 돌린다.
-  if (h < 260) return null;
-  return { label: `${name} 소개`, html: page(theme, data, `
-    <div style="height:${avail}px;display:flex;flex-direction:column;gap:${gap}px">
-      <div>${head}</div>
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">${shot(Math.min(availW, h * a), h)}</div>
-    </div>`, { running: name }) };
-}
-
-/**
- * 시리즈 여는 장 — **수동 편집용**: 제목·소개 + 그 시리즈 작품의 **썸네일 띠**.
- *
- * 수동 편집은 사용자가 고른 배치가 곧 의도라 첫 작품을 대표작으로 빼내지 않는다(§32). 그렇다고 예전처럼
- * 제목 한 줄 + 소개 한 문장만 둔 장을 만들면 지면의 90% 가 빈다(실측 C — 20권에서 거의 빈 장의 두 번째 원인).
- * 도록이 장을 열 때 쓰는 문법이 이것이다: **제목 + 그 장에 실릴 도판의 차례**(콘택트시트). 보는 사람은
- * "이 시리즈에 몇 점이 있고 어떤 얼굴인지"를 한눈에 얻고, 뒤 장에서 하나씩 크게 본다.
- * 썸네일은 최대 12점(2줄). 작품 수를 세어 적지는 않는다 — 보이는 걸 다시 말하는 건 잔소리다.
- */
-function seriesIndexPage(
-  theme: PortfolioTheme, data: PortfolioBookData, name: string, note: string,
-  works: PortfolioImage[], geom: GridGeometry, numberOf: (a: PortfolioImage) => number,
-): PortfolioPage | null {
-  const shown = works.filter((w) => w.url).slice(0, 12);
-  if (shown.length === 0) return null;
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const paras = proseText(note).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
-
-  const colW = proseColW(PROSE_FONT, landscape ? Math.round(availW * 0.6) : availW);
-  const titlePx = fitTitle(name, landscape ? 44 : 50, colW, 3, 28);
-  const noteH = paras.reduce((h, t) => h + estimateParaH(t, PROSE_FONT, PROSE_LINE, colW, 16), 0);
-  const headH = 14 + 16 + Math.ceil((name.length * titlePx) / colW) * Math.round(titlePx * 1.2) + 26 + noteH;
-  const gap = 40;
-  // 띠는 지면의 40% 까지 — 머리와 띠 사이 남는 자리가 이 장의 여백이다(빈 게 아니라 쉼).
-  const stripMax = Math.round(avail * 0.4);
-  const stripH = Math.min(stripMax, avail - headH - gap);
-  if (stripH < 120) return null;   // 소개가 너무 길면 글 장으로 — 억지로 넣으면 잘린다
-
-  // 6점까지 한 줄, 그 이상은 두 줄로 **고르게**(7점 → 4+3, 6+1 로 두면 둘째 줄에 한 점이 고아가 된다).
-  const rows = shown.length <= 6 ? 1 : 2;
-  const cols = Math.ceil(shown.length / rows);
-  const rowSizes = balancedSplit(shown.length, cols);
-  const thumbGap = 18, capH = 20;
-  const rowH = (stripH - (rows - 1) * thumbGap) / rows - capH;
-  const cellW = (availW - (cols - 1) * thumbGap) / cols;
-  const cell = (a: PortfolioImage) => {
-    const aspect = Math.min(4, Math.max(0.25, geom.aspectOf(a)));
-    const w = Math.min(cellW, rowH * aspect);
-    return `
-      <div style="flex:0 0 ${Math.round(cellW)}px;max-width:${Math.round(cellW)}px;display:flex;flex-direction:column;align-items:flex-start">
-        <div style="height:${Math.round(rowH)}px;width:${Math.round(w)}px;display:flex;align-items:flex-end">
-          ${img(a.url, `max-width:100%;max-height:${Math.round(rowH)}px;object-fit:contain;display:block`)}
-        </div>
-        <div style="margin-top:6px;font-size:11px;line-height:14px;color:${theme.sub};letter-spacing:0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${numberOf(a)}${hasTitle(a) ? ` · ${esc(artworkTitle(a))}` : ''}</div>
-      </div>`;
+  const H = availH(theme), W = availW(theme), g = gridGaps(theme);
+  const { cols, H: base, detail } = solveGrid(WORKS_PER_PAGE[composition], theme, design, geom);
+  const align: 'center' | 'left' = design.worksCaption === 'below' ? 'center' : 'left';
+  // 줄 자체를 고르게 나눈다 — 3열 격자에 4점이면 [3,1] 이 아니라 [2,2]
+  const arrange = (n: number) => {
+    const lines = take(items, balancedSplit(items.length, n));
+    const colA: number[] = [];
+    for (const r of lines) r.forEach((a, i) => { colA[i] = Math.max(colA[i] ?? 0, geom.aspectOf(a)); });
+    const sum = colA.reduce((s, v) => s + v, 0) || 1;
+    const capsAt = (h: number) => lines.map((r) => Math.max(0, ...r.map((a, i) => captionH(theme, a, (colA[i] ?? 1) * h, CAP_MANY, detail)))).map((c) => (c ? CAP_GAP + c : 0));
+    let h = Math.min(base, (W - (colA.length - 1) * g.col) / sum);
+    for (let i = 0; i < 6; i++) {
+      const need = capsAt(h).reduce((s, c) => s + c, 0) + (lines.length - 1) * g.row + lines.length * h;
+      if (need <= H) break;
+      h = Math.max(60, h - Math.max(2, (need - H) / lines.length));
+    }
+    return { lines, colA, sum, h };
   };
-  const rowsHtml = take(shown, rowSizes).map((r) => `
-    <div style="display:flex;gap:${thumbGap}px;align-items:flex-end">${r.map(cell).join('')}</div>`).join('');
-
-  return { label: `${name} 소개`, html: page(theme, data, `
-    <div style="height:${avail}px;display:flex;flex-direction:column;justify-content:space-between">
-      <div style="max-width:${colW}px">
-        <div style="${eyebrowCss(theme)}">SERIES</div>
-        <div style="margin-top:16px;${proseTitleCss(theme, titlePx)}">${esc(name)}</div>
-        <div style="margin-top:26px">${paras.map((t) => `<p style="${proseParaCss(theme, PROSE_FONT, PROSE_LINE, 16)}">${esc(t).replace(/\n/g, '<br/>')}</p>`).join('')}</div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:${thumbGap}px">${rowsHtml}</div>
-    </div>`, { running: name }) };
+  let best = arrange(cols);
+  // 이 쪽의 작품들이 책의 중앙 비율과 많이 다르면(가로 긴 작품만 모인 쪽 등) 열 수를 바꿔 본다 — 확실히 커질 때만(쪽마다 흔들리지 않게)
+  for (const n of [cols - 1, cols + 1]) {
+    if (n < 1 || n > items.length) continue;
+    const alt = arrange(n);
+    if (alt.h > best.h * 1.12) best = alt;
+  }
+  const { lines, colA, sum, h } = best;
+  const total = sum * h + (colA.length - 1) * g.col;
+  const rowsHtml = lines.map((r) => `
+    <div style="display:flex;gap:${g.col}px;align-items:flex-start;justify-content:${r.length < colA.length ? 'center' : 'flex-start'};width:${Math.ceil(total)}px">${r.map((a, i) => {
+    const track = Math.floor((colA[i] ?? 1) * h);
+    const b = fitWork(a, track, h, geom);
+    const cap = captionHtml(theme, a, align, CAP_MANY, detail);
+    // 그림은 줄의 바닥선에(캡션이 한 선에 온다), 캡션은 그림의 왼쪽 끝에
+    return `<div style="flex:0 0 ${track}px;max-width:${track}px;min-width:0"><div style="height:${Math.round(h)}px;display:flex;align-items:flex-end;justify-content:${align === 'center' ? 'center' : 'flex-start'}">${workHtml(a, b, geom)}</div>${cap ? `<div style="margin-top:${CAP_GAP}px">${cap}</div>` : ''}</div>`;
+  }).join('')}</div>`).join('');
+  return [{ label, html: page(theme, data, `<div style="height:${H}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${g.row}px">${rowsHtml}</div>`, { running }) }];
 }
 
 /**
- * 비대칭 — **한 점을 크게, 나머지를 작게**. 자동 편집의 리듬을 만드는 핵심 구성.
- *
- * 왜 필요한가: 같은 크기 칸만 반복하면(§33-2 "equal-sized grid addiction") 어느 작품이
- * 중요한지 알 수 없고 책 전체가 한 장처럼 읽힌다. 지면에 큰 것 하나와 작은 것 둘을 두면
- * 눈이 들어갈 자리가 생기고, 다음 장의 격자가 '쉼'으로 읽힌다.
- *
- * 배치는 판형을 따른다 — 세로 지면은 위/아래, 가로 지면은 좌/우. 주 작품은 자기 비율대로
- * 놓이고(자르지 않는다), 보조 두 점은 같은 높이로 맞춰 아래 선을 맞춘다.
+ * 크게+작게 — 한 점을 크게, 나머지(한두 점)를 작게. 남은 세 점의 자리이기도 하다.
+ * 배치는 판형을 따른다: 세로 용지는 위/아래, 가로 용지는 좌/우. 작은 두 점은 같은 높이로 맞춰 아래 선이 맞는다.
+ * ⚠️⚠️ 칸 크기를 `flex: 0 0 <px>` 로 주지 말 것 — 세로로 쌓은 칸에서는 그 값이 **높이**가 된다. 그래서 가로 작품이 큰 자리에 오면
+ *    머리말이 사라지고 캡션이 쪽번호와 겹쳤다(2026-11-30 실측: 직접 고르면 75권 중 22권).
  */
 function featureWorksPage(
   theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[],
@@ -1714,695 +1958,519 @@ function featureWorksPage(
   const [main, ...rest] = items;
   if (!main) return [];
   if (rest.length === 0) return heroWorksPage(theme, data, main, label, running, design, geom);
-
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const gap = landscape ? 52 : 44;
-  const minimalCap = design.worksCaption === 'minimal';
-  const capAlign: 'center' | 'left' = design.worksCaption === 'left' ? 'left' : 'center';
-  // 캡션 예약 — **줄바꿈까지 세야 한다.**
-  // ⚠️ 예전엔 `titleLines`(=1)를 그대로 썼는데, 그건 "제목 줄을 그리는가"이지 "몇 줄이 되는가"가 아니다.
-  //    보조 작품 칸은 지면의 3분의 1쯤이라 긴 제목(특히 공백 없는 한글 장문)이 3~4줄로 접힌다.
-  //    채점 하니스가 잡았다 — stress 작가에서 **17px 이 조용히 잘려 나갔다**(overflow:hidden).
-  //    격자(`solveGrid`)와 같은 규칙으로 폭을 보고 센다.
-  const capOf = (a: PortfolioImage, w: number, maxMeta: number) => {
-    const p = captionParts(a, minimalCap ? 'minimal' : 'full');
-    if (p.empty) return 0;
-    const tLines = p.title ? Math.min(3, Math.max(1, Math.ceil((p.head.length * 17) / Math.max(80, w)))) : p.titleLines;
-    const mLines = p.meta.slice(0, maxMeta).reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 13) / Math.max(80, w))), 0);
-    return CAP_TOP + tLines * CAP_TITLE_LINE + Math.min(5, mLines) * CAP_META_LINE + 12;
+  const H = availH(theme), W = availW(theme), land = isLandscapePaper(theme);
+  const gap = land ? 52 : 44, cg = 16;
+  const detail: CaptionDetail = design.worksCaption === 'minimal' ? 'minimal' : 'full';
+  const align: 'center' | 'left' = design.worksCaption === 'below' ? 'center' : 'left';
+  const capOf = (a: PortfolioImage, w: number, size: CapSize) => { const h = captionH(theme, a, w, size, detail); return h ? cg + h : 0; };
+  const cell = (a: PortfolioImage, b: Box, size: CapSize) => {
+    const cap = captionHtml(theme, a, align, size, detail);
+    return `<div style="flex:0 0 auto;width:${b.w}px">${workHtml(a, b, geom)}${cap ? `<div style="margin-top:${cg}px">${cap}</div>` : ''}</div>`;
   };
+  const rs = rest.map((a) => geom.aspectOf(a));
 
-  const box = (a: PortfolioImage, w: number, h: number, cap: number) => `
-    <div style="flex:0 0 ${Math.round(w)}px;max-width:${Math.round(w)}px;min-width:0;display:flex;flex-direction:column">
-      <div style="height:${Math.round(h)}px;width:100%;display:flex;align-items:center;justify-content:center">
-        ${img(a.url, `max-width:100%;max-height:100%;object-fit:contain;display:block`)}
-      </div>
-      ${cap > 0 ? captionHtml(theme, a, capAlign, minimalCap) : ''}
-    </div>`;
+  if (land) {
+    const mainW = Math.round(W * 0.58), subW = W - mainW - gap;
+    let mb = fitWork(main, mainW, H - capOf(main, mainW, CAP_ONE), geom);
+    for (let i = 0; i < 3; i++) mb = fitWork(main, mainW, H - capOf(main, mb.w, CAP_ONE), geom);
+    // 작은 작품들은 폭을 맞춘다 — 높이 합이 지면에 들어가는 가장 큰 폭
+    const need = (w: number) => rs.reduce((s, r) => s + w / r, 0) + rest.reduce((s, a) => s + capOf(a, w, CAP_MANY), 0) + gap * (rest.length - 1);
+    const sw = largest(90, subW, (w) => need(w) <= H) ?? 90;
+    const subs = rest.map((a) => fitWork(a, sw, sw / geom.aspectOf(a), geom));
+    return [{ label, html: page(theme, data, `<div style="height:${H}px;display:flex;gap:${gap}px;align-items:center;justify-content:center">${cell(main, mb, CAP_ONE)}<div style="flex:0 0 auto;display:flex;flex-direction:column;gap:${gap}px">${rest.map((a, i) => cell(a, subs[i]!, CAP_MANY)).join('')}</div></div>`, { running }) }];
+  }
+  const sumR = rs.reduce((s, r) => s + r, 0);
+  const subMax = (W - gap * (rest.length - 1)) / sumR;                  // 작은 줄이 폭을 꽉 채우는 높이
+  const subH = (sh: number) => sh + Math.max(0, ...rest.map((a, k) => capOf(a, rs[k]! * sh, CAP_MANY)));
+  const mainH = (mh: number) => mh + capOf(main, Math.min(W, mh * geom.aspectOf(main)), CAP_ONE);
+  // 작은 줄은 지면의 36% 까지, 큰 것이 남는 높이를. 큰 것이 폭에서 먼저 걸리면(가로 작품) 남는 높이를 작은 줄이 되가져간다
+  const capS = largest(70, Math.min(subMax, H * 0.46), (v) => subH(v) <= H * 0.36) ?? 70;
+  const mh = largest(80, W / geom.aspectOf(main), (v) => mainH(v) + gap + subH(capS) <= H) ?? 80;
+  const sh = largest(capS, Math.min(subMax, H * 0.5), (v) => mainH(mh) + gap + subH(v) <= H) ?? capS;
+  const mb = fitWork(main, W, mh, geom);
+  const subs = rest.map((a, k) => fitWork(a, rs[k]! * sh, sh, geom));
+  return [{ label, html: page(theme, data, centerBlock(H, `${cell(main, mb, CAP_ONE)}<div style="flex:0 0 auto;margin-top:${gap}px;display:flex;gap:${gap}px;align-items:flex-start;justify-content:center">${rest.map((a, i) => cell(a, subs[i]!, CAP_MANY)).join('')}</div>`), { running }) }];
+}
 
-  let inner: string;
-  if (landscape) {
-    // 좌: 주 작품(폭 58%) / 우: 보조 세로로 쌓기
-    const mainW = Math.round(availW * 0.58);
-    const subW = availW - mainW - gap;
-    const mainCap = capOf(main, mainW, 3);
-    const subCap = Math.max(0, ...rest.map((a) => capOf(a, subW, minimalCap ? 0 : 2)));
-    const mainH = Math.max(80, Math.min(avail - mainCap, mainW / geom.aspectOf(main)));
-    const subEach = (avail - (rest.length - 1) * gap) / rest.length;
-    const subH = Math.max(60, Math.min(subEach - subCap, subW / Math.max(0.01, Math.max(...rest.map(geom.aspectOf)))));
-    inner = `
-      <div style="display:flex;gap:${gap}px;align-items:center;height:${avail}px">
-        ${box(main, Math.min(mainW, mainH * geom.aspectOf(main)), mainH, mainCap)}
-        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:${gap}px;align-items:flex-start;justify-content:center">
-          ${rest.map((a) => box(a, Math.min(subW, subH * geom.aspectOf(a)), subH, subCap)).join('')}
+// ── 시리즈를 여는 쪽 ──
+/**
+ * [이름 | 소개] + 그 시리즈의 첫 작품. 소개만 있는 쪽은 지면의 3분의 2가 빈다 — 그 자리에 얼굴이 되는 작품을 크게.
+ * 첫 작품에 설명이 있으면 설명도 함께 온다(예전엔 여기서 말없이 빠졌다).
+ * ⚠️ 소개가 길어 그림 자리가 안 남으면 null — 글 쪽으로 보낸다. 알아서 배치에서만 쓴다(손으로 고른 배치는 첫 작품을 빼내지 않는다, §32).
+ */
+function seriesOpenerPage(
+  theme: PortfolioTheme, data: PortfolioBookData, name: string, note: string,
+  work: PortfolioImage | undefined, design: PdfDesign, geom: GridGeometry, limit?: { w: number; h: number },
+): { pages: PortfolioPage[] } | null {
+  if (!work?.url) return null;
+  const H = availH(theme), W = availW(theme), land = isLandscapePaper(theme), g = gridCols(theme);
+  const paras = toParas(note);
+  const align = theme.proseAlign ?? 'left';
+  const size = land ? PROSE_SIZES_L[0]! : PROSE_SIZES[0]!;
+  const whole = (p: string[]) => p.map((t) => ({ text: t, head: true, tail: true, cut: false }));
+  const r = geom.aspectOf(work);
+
+  if (land) {
+    // 왼쪽 칸 — 위에 이름·소개, 아래에 작품의 글 / 오른쪽 — 작품
+    const col = Math.round(Math.min(400, W * 0.31)), gap = 56;
+    const cg: Cols = { label: col, gap, text: W - col - gap };
+    const lab = labelBlock(theme, cg, name, 'SERIES');
+    const st = flowStyle(theme, size, col);
+    const noteH = proseHeight(paras, st);
+    const head = lab.h + 26 + noteH;
+    const b = fitWork(work, Math.min(W - col - gap, limit?.w ?? W), Math.min(H, limit?.h ?? H), geom);
+    if (b.h < 200) return null;
+    const colH = Math.max(b.h, Math.min(H, head + 60));
+    const room = colH - head - 48;
+    const t = sideText(theme, work, col, design, Math.max(room, H - head - 48), CAP_ONE, DESC);
+    if (head > H - 100 || (t.h > H - head - 48)) return null;
+    return { pages: [{ label: `${name} 소개`, html: page(theme, data, `
+      <div style="height:${H}px;display:flex;gap:${gap}px;align-items:center">
+        <div style="flex:0 0 ${col}px;min-width:0;min-height:${Math.max(b.h, 0)}px;display:flex;flex-direction:column;justify-content:space-between">
+          <div>${lab.html}<div style="margin-top:26px">${chunksHtml(theme, whole(paras), st, 'left')}</div></div>
+          ${t.html ? `<div style="margin-top:48px">${t.html}</div>` : ''}
         </div>
-      </div>`;
-  } else {
-    // 위: 주 작품(높이 60%) / 아래: 보조 나란히 — 같은 높이라 아래 선이 맞는다
-    // ⚠️ 주 작품이 가로로 넓으면(파노라마) 폭에서 먼저 걸려 60% 칸을 다 못 쓴다. 그 **남는 높이를
-    //    보조 줄에 넘겨야** 한다 — 안 넘기면 지면 한가운데가 이유 없이 빈다.
-    const mainSlot = Math.round(avail * 0.6);
-    const mainCap = capOf(main, availW, 3);
-    const mainH = Math.max(80, Math.min(mainSlot - mainCap, availW / geom.aspectOf(main)));
-    const subSlot = avail - (mainH + mainCap) - gap;
-    const track = (availW - (rest.length - 1) * gap) / rest.length;
-    const widest = Math.max(...rest.map(geom.aspectOf));
-    // 보조 칸의 폭은 높이에서 나오고 캡션 높이는 폭에서 나온다 — 두 번 돌려 수렴시킨다
-    // (예약은 커지는 쪽으로만 = 작품이 작아질 뿐, 잘리지 않는다).
-    let subCap = Math.max(0, ...rest.map((a) => capOf(a, track, minimalCap ? 0 : 2)));
-    let subH = Math.max(60, Math.min(subSlot - subCap, track / Math.max(0.01, widest)));
-    for (let pass = 0; pass < 2; pass++) {
-      const next = Math.max(0, ...rest.map((a) => capOf(a, subH * geom.aspectOf(a), minimalCap ? 0 : 2)));
-      if (next <= subCap) break;
-      subCap = next;
-      subH = Math.max(60, Math.min(subSlot - subCap, track / Math.max(0.01, widest)));
+        <div style="flex:1;min-width:0;display:flex;justify-content:center">${workHtml(work, b, geom)}</div>
+      </div>`, { running: name }) }, ...storyPages(theme, data, work, t.rest, name)] };
+  }
+  const lab = labelBlock(theme, g, name, 'SERIES');
+  const st = flowStyle(theme, size, g.text);
+  const headH = Math.max(lab.h, proseHeight(paras, st) + 4);
+  const gap = headH > H * 0.3 ? 44 : 60, cg = 24;
+  const roomH = H - headH - gap - 4;
+  if (roomH < 320) return null;
+  const rowW = (w: number) => Math.min(W, Math.max(w, descOf(work, design) ? 640 : 300));
+  const at = (h: number) => {
+    const b = fitWork(work, Math.min(W, limit?.w ?? W), Math.min(h, limit?.h ?? h), geom);
+    const t = captionRow(theme, work, rowW(b.w), { ...design, worksCaption: 'left' }, roomH - b.h - cg);
+    return { b, t, over: b.h + (t.h ? cg + t.h : 0) > roomH };
+  };
+  const top = Math.min(roomH, H * 0.68);
+  const floor = Math.min(top, Math.max(260, roomH * 0.4));
+  const h = largest(floor, top, (v) => { const x = at(v); return !x.t.rest && !x.over; }) ?? largest(220, Math.max(230, roomH * 0.58), (v) => !at(v).over);
+  if (!h) return null;
+  const { b, t } = at(h);
+  // 소개가 긴데 작품 설명까지 넘치거나 그림이 작아지면 여는 쪽으로 삼지 않는다 — 소개는 글 쪽으로, 작품은 제 쪽에서 크게(몇 줄짜리 이어짐 쪽을 만들지 않는다)
+  if (headH > H * 0.26 && (t.rest || b.h < H * 0.34) && !limit) return null;
+  if (b.h < 180 && r < 2) return null;
+  return { pages: [{ label: `${name} 소개`, html: page(theme, data, `
+    <div style="height:${H}px;display:flex;flex-direction:column">
+      ${twoCol(g, lab.html, `<div style="padding-top:4px">${chunksHtml(theme, whole(paras), st, align)}</div>`)}
+      <div style="margin-top:${gap}px;display:flex;flex-direction:column;align-items:flex-start">${workHtml(work, b, geom)}${t.html ? `<div style="margin-top:${cg}px;width:${Math.round(rowW(b.w))}px">${t.html}</div>` : ''}</div>
+    </div>`, { running: name }) }, ...storyPages(theme, data, work, t.rest, name)] };
+}
+
+/**
+ * 시리즈를 여는 쪽 — **손으로 고른 배치**용: 이름·소개 + 그 시리즈 작품의 작은 그림 띠(차례). 최대 12점, 두 줄까지 고르게.
+ * 고른 배치는 그대로 두고, 여는 쪽이 그 시리즈의 차례가 된다.
+ */
+function seriesIndexPage(
+  theme: PortfolioTheme, data: PortfolioBookData, name: string, note: string,
+  works: PortfolioImage[], geom: GridGeometry, numberOf: (a: PortfolioImage) => number,
+): PortfolioPage | null {
+  const shown = works.filter((w) => w.url).slice(0, 12);
+  if (shown.length === 0) return null;
+  const H = availH(theme), W = availW(theme), land = isLandscapePaper(theme), g = gridCols(theme);
+  const paras = toParas(note);
+  const size = land ? PROSE_SIZES_L[0]! : PROSE_SIZES[0]!;
+  const tw = land ? Math.min(g.text, 720) : g.text;
+  const st = flowStyle(theme, size, tw);
+  const lab = labelBlock(theme, g, name, 'SERIES');
+  const headH = Math.max(lab.h, proseHeight(paras, st) + 4);
+  const strip = Math.min(Math.round(H * 0.42), H - headH - 44);
+  if (strip < 130) return null;                                        // 소개가 너무 길면 글 쪽으로
+  // 6점까지 한 줄, 그 이상은 두 줄로 고르게(7점 → 4+3)
+  const rows = shown.length <= 6 ? 1 : 2;
+  const cols = Math.ceil(shown.length / rows);
+  const tg = 18, capH = 26;
+  const rowH = (strip - (rows - 1) * tg) / rows - capH;
+  const cellW = (W - (cols - 1) * tg) / cols;
+  const cell = (a: PortfolioImage) => {
+    const b = fitWork(a, cellW, rowH, geom);
+    return `<div style="flex:0 0 ${Math.floor(cellW)}px;max-width:${Math.floor(cellW)}px"><div style="height:${Math.round(rowH)}px;display:flex;align-items:flex-end">${workHtml(a, b, geom)}</div><div style="margin-top:8px;font-size:12.5px;line-height:18px;color:${theme.sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${numberOf(a)}${hasTitle(a) ? ` · ${esc(artworkTitle(a))}` : ''}</div></div>`;
+  };
+  return { label: `${name} 소개`, html: page(theme, data, `
+    <div style="height:${H}px;display:flex;flex-direction:column;justify-content:space-between">
+      ${twoCol(g, lab.html, `<div style="padding-top:4px;max-width:${Math.round(tw)}px">${chunksHtml(theme, paras.map((t) => ({ text: t, head: true, tail: true, cut: false })), st, theme.proseAlign ?? 'left')}</div>`)}
+      <div style="display:flex;flex-direction:column;gap:${tg}px">${take(shown, balancedSplit(shown.length, cols)).map((r) => `<div style="display:flex;gap:${tg}px;align-items:flex-end">${r.map(cell).join('')}</div>`).join('')}</div>
+    </div>`, { running: name }) };
+}
+
+// ── 약력 ──
+/** 약력의 한 줄 — 날짜는 따로 세로줄에 선다 */
+export interface CvRow { date: string[]; text: string }
+
+const DASH = '[-–—~∼〜]';
+/** 숫자 날짜의 월·일(.04 · .08.03 · . 5) — '5인전'·'3회' 같은 말의 앞 숫자는 날짜가 아니다 */
+const MD = String.raw`(?:\s*[./]{1,2}\s*\d{1,2}(?!\d|\s?(?:인|회|차|번|명|점|기|주년|th|st|nd|rd)))`;
+const KMD = String.raw`(?:\s*년도?(?!간|째|이상|동안))(?:\s*\d{1,2}\s*월)?(?:\s*\d{1,2}\s*일)?`;
+const YEAR = String.raw`(?:19|20)\d{2}(?!\d)`;
+const DATE_RE = new RegExp(
+  String.raw`^(${YEAR}(?:${KMD}|${MD}{0,2}\.?)|\d{2}${KMD})`
+  + String.raw`(\s*${DASH}\s*(?:${YEAR}(?:${KMD}|${MD}{0,2}\.?)|현재|present|now)|${DASH}\d{2}(?=\s|$))?`, 'i');
+/** 앞 날짜에 월·일이 있을 때의 끝 날짜(-08.14 · ~ 28일) */
+const END_RE = new RegExp(String.raw`^(\s*${DASH}\s*\d{1,2}(?:\s*[./월]\s*\d{1,2})?\.?\s*(?:일|월)?)(?=[\s,)<《「『'"‘“\[]|$)`);
+const EMPTY_LINE = /^(?:없음|없습니다|해당\s*(?:사항\s*)?없음|x|-+|\.+|n\/?a)$/i;
+
+/**
+ * 약력 한 줄에서 앞의 날짜를 떼어 낸다 — 연도를 세로줄로 세우려고. 작가들은 연도를 따로 적는 칸에 적지 않고
+ * 거의 다 내용 앞에 적는다(실서버 1,495줄 중 연도 칸 8줄 · 앞에 연도 1,100줄: '2024 …' · '2026.04 …' · '2025 — …' · '2018년 6월 20일 ~ 28일 …').
+ * ⚠️ 글자를 바꾸지 않는다 — 떼어 놓고, 날짜 뒤의 이음표(— : ,)와 줄머리 기호(- • *)만 뺀다.
+ */
+export function splitCvLine(raw: string): CvRow {
+  const s = raw.trim().replace(/^[\s\-–—•·▪■●○◦ㆍ*※▶▷]+(?=\S)/, '');
+  const open = /^[([]/.test(s) ? s.slice(1) : s;
+  const m = DATE_RE.exec(open);
+  if (!m) return { date: [], text: s };
+  let head = m[1]!, tail = (m[2] ?? '').trim(), rest = open.slice(m[0].length);
+  if (!tail && /[./월]/.test(head)) {
+    const e = END_RE.exec(rest);
+    if (e) { tail = e[1]!.trim(); rest = rest.slice(e[0].length); }
+  }
+  if (open !== s) { if (!/^\s*[)\]]/.test(rest)) return { date: [], text: s }; rest = rest.replace(/^\s*[)\]]/, ''); }
+  head = head.trim().replace(/\s*([./])+\s*/g, '.').replace(/\.+$/, '').replace(/(\d)\s+(년|월|일)/g, '$1$2');
+  tail = tail.replace(/\s*([./])\s*/g, '$1').replace(/\.+$/, '').replace(new RegExp(`^${DASH}\\s*`), '–');
+  const text = rest.replace(/^[\s\-–—:|,·.~]+/, '').trim();
+  if (!tail) return { date: [head], text };
+  return { date: (head + tail).length <= 9 ? [head + tail] : [head, tail], text };
+}
+
+/** 약력 한 갈래의 줄들 — 연도만 적은 줄은 다음 줄의 연도가 된다 */
+export function cvRows(entries: CareerEntry[]): CvRow[] {
+  const lines: CvRow[] = [];
+  for (const e of entries) {
+    const y = tx(e.year), c = tx(e.content);
+    if (EMPTY_LINE.test(c) || (!y && !c)) continue;
+    const row = splitCvLine(c);
+    lines.push(y ? (row.date.length && row.date[0]!.startsWith(y) ? row : { date: [y], text: c }) : row);
+  }
+  const out: CvRow[] = [];
+  let held = '';
+  for (const r of lines) {
+    if (r.date.length && !r.text) { if (held) out.push({ date: [held], text: '' }); held = r.date.join(''); continue; }
+    if (held) {
+      if (!r.date.length) out.push({ date: [held], text: r.text });
+      else { if (!r.date[0]!.startsWith(held)) out.push({ date: [held], text: '' }); out.push(r); }
+      held = '';
+      continue;
     }
-    // 보조 줄도 **같은 폭의 칸**에 앉힌다 — 붙여 놓고 가운데 정렬하면 두 작품 사이 이음매가
-    // 지면 중앙선에서 벗어나 주 작품과 어긋나 보인다(격자와 같은 이유).
-    const subTrack = (availW - (rest.length - 1) * gap) / rest.length;
-    inner = `
-      <div style="display:flex;flex-direction:column;gap:${gap}px;height:${avail}px;justify-content:center;align-items:center">
-        ${box(main, Math.min(availW, mainH * geom.aspectOf(main)), mainH, mainCap)}
-        <div style="display:flex;gap:${gap}px;align-items:flex-start;justify-content:center;width:100%">
-          ${rest.map((a) => `<div style="flex:0 0 ${Math.round(subTrack)}px;max-width:${Math.round(subTrack)}px;display:flex;justify-content:center">${
-            box(a, Math.min(subTrack, subH * geom.aspectOf(a)), subH, subCap)}</div>`).join('')}
-        </div>
-      </div>`;
+    out.push(r);
   }
-  return [{ label, html: page(theme, data, inner, { running: running || undefined }) }];
-}
-
-// ══ 페이지 전략(Page Strategy) — "몇 점인가"가 아니라 "어떻게 편집할 것인가" ═══════════
-//
-// ## 무엇이 문제였나
-// 예전엔 `chunk(images, worksPerPage)` 한 줄이 전부였다. 즉 **작품 수를 상수로 나눈 것**이
-// 곧 편집이었고, 그래서 두 가지가 늘 따라왔다.
-//
-//   ① **꼬리 페이지가 텅 빈다.** 시리즈마다 따로 잘랐으므로 7점을 6점씩 담으면 6+1 이 되고,
-//      남은 1점은 6칸짜리 격자의 **한 칸 크기 그대로** 혼자 한 장을 차지했다(지면의 5%).
-//      실측(마은영 27점·6점목록): 17장 중 3장이 그 꼴이었다.
-//   ② **같은 구성이 끝없이 반복된다.** 27점을 hero 로 뽑으면 똑같이 생긴 27장이 나온다.
-//      낱장은 멀쩡한데 책이 기계로 찍어낸 것처럼 읽힌다.
-//
-// ## 지금
-//   - `balancedSplit` 이 **고아 페이지를 만들지 않게** 나눈다(7@6 → 4+3).
-//     다만 꽉 찬 페이지가 더 보기 좋으므로 **남는 게 정원의 60% 이상이면 그대로 둔다**(11@6 → 6+5).
-//   - 자동 편집(`design.auto`)이면 **페이지마다 구성이 달라진다** — 시리즈 첫 장은 대형(hero),
-//     이후는 밀도에 맞춘 패턴을 돈다. 무작위가 아니라 **정해진 순서**라 같은 입력이면 같은 결과다(§31).
-
-export interface WorkPagePlan { composition: WorksLayout; items: PortfolioImage[] }
-
-/**
- * 격자·비대칭 페이지가 공유하는 기하 — 작품 비율과 그 중앙값.
- * ⚠️ 중앙값은 **포트폴리오 전체**에서 뽑는다(페이지별이 아니라). 그래야 어느 장을 펴도
- *    작품이 같은 크기로 앉는다.
- */
-export function gridGeometry(data: PortfolioBookData): GridGeometry {
-  const aspects = data.aspects ?? null;
-  const cache = new Map<number, number>();
-  const aspectOf = (a: PortfolioImage) => {
-    const hit = cache.get(a.id);
-    if (hit !== undefined) return hit;
-    const v = Math.min(4, Math.max(0.25, artworkFacts(a, aspects).aspect));
-    cache.set(a.id, v);
-    return v;
-  };
-  const sorted = data.images.map(aspectOf).sort((x, y) => x - y);
-  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)]! : 1;
-  const heroCapZone = Math.max(0, ...data.images.map(captionBlockH));
-  return { aspectOf, median, heroCapZone, all: data.images };
-}
-
-/**
- * n 점을 정원 `per` 로 나눈다 — **고아(거의 빈 마지막 장)를 만들지 않는다.**
- * 남는 수가 정원의 60% 미만일 때만 고르게 다시 나눈다(꽉 찬 페이지의 밀도를 지키려고).
- */
-export function balancedSplit(n: number, per: number): number[] {
-  if (n <= 0) return [];
-  if (per <= 1) return Array(n).fill(1);
-  const pages = Math.ceil(n / per);
-  if (pages === 1) return [n];
-  const rest = n % per;
-  if (rest === 0 || rest >= per * 0.6) {
-    return Array.from({ length: pages }, (_, i) => (i < pages - 1 ? per : rest || per));
-  }
-  const base = Math.floor(n / pages);
-  const extra = n % pages;
-  return Array.from({ length: pages }, (_, i) => base + (i < extra ? 1 : 0));
-}
-
-const take = (items: PortfolioImage[], sizes: number[]): PortfolioImage[][] => {
-  const out: PortfolioImage[][] = [];
-  let i = 0;
-  for (const s of sizes) { out.push(items.slice(i, i + s)); i += s; }
+  if (held) out.push({ date: [held], text: '' });
   return out;
-};
-
-/**
- * 남은 점수에 어울리는 구성으로 갈아탄다 — 1점은 대형, 2점은 비대칭(또는 2점씩).
- *
- * ⚠️ **2점이 남았을 때 '2점씩'(duo)은 지면을 못 채운다.** A4 세로에 정사각 두 점을 위아래로
- *    쌓으면 각 점이 지면 폭의 44% 밖에 못 쓰고(높이 예산에 걸린다) 좌우가 통째로 빈다 —
- *    실측 지면점유 27%. 같은 두 점을 '크게+작게'로 놓으면 32% 이고 무엇보다 **의도가 보인다**.
- *    사용자가 '2점씩'을 직접 고른 경우(want==='duo')는 그대로 존중한다(§32).
- */
-/**
- * ⚠️ 남은 3점을 4점 격자에 넣지 말 것 — 2+1 로 나뉘어 **아래 한 점이 고아**가 된다(실측 자동 편집 18쪽 중 2장).
- *    3점은 '크게+작게'가 정확히 그 수를 위한 구성이다.
- * ⚠️ 자동 편집에서 남은 2점은 **'2점씩'(나란히/위아래 격자)** 으로 — '크게+작게'를 두 점에 쓰면 큰 것 하나와
- *    작은 것 하나가 세로로 쌓여 좌우가 통째로 비고(실측 F), 왜 한 점만 작은지 읽히지 않는다.
- *    사용자가 '크게+작게'를 **직접** 골랐으면 그대로 존중한다(§32).
- */
-const fitComposition = (want: WorksLayout, n: number, auto = false): WorksLayout =>
-  n >= WORKS_PER_PAGE[want] ? want
-    : n === 1 ? (want === 'label' || want === 'full' ? want : 'hero')
-      : n === 2 ? (want === 'duo' || auto ? 'duo' : want === 'feature' ? 'feature' : 'duo')
-        : n === 3 ? (auto && (want === 'grid' || want === 'index') ? 'feature' : want) : want;
-
-/**
- * 이 지면·이 작품 비율에서 **작품이 가장 크게 실리는 격자**를 재서 고른다.
- *
- * ⚠️ 격자의 좋고 나쁨은 판형과 작품 비율의 **조합**으로 정해진다. 실측(정사각이 많은 작가):
- *      '2점씩'@A4세로 21%  ·  '4점씩'@A4세로 44%
- *      '2점씩'@A4가로 45%  ·  '4점씩'@A4가로 21%
- *    같은 '2점씩'이 판형만 바꿔도 두 배 넘게 차이 난다. 자동 편집이 이걸 모르고
- *    '2점씩'을 고르면 **지면 절반이 이유 없이 비는 장**이 리듬이랍시고 반복된다.
- *    렌더러와 **같은 풀이**(`solveGrid`)로 재기 때문에 판단과 결과가 어긋나지 않는다.
- */
-function rankGrids(theme: PortfolioTheme, design: PdfDesign, geom: GridGeometry): WorksLayout[] {
-  return (['duo', 'grid', 'index'] as const)
-    .map((k) => ({ k, c: solveGrid(WORKS_PER_PAGE[k], theme, design, geom, k === 'index').coverage }))
-    .sort((a, b) => b.c - a.c)
-    .map((x) => x.k);
 }
 
-/**
- * 자동 편집의 **리듬 패턴**. 작품이 많을수록 촘촘하게, 적을수록 넉넉하게.
- * 시리즈 첫 장은 항상 대형(hero) — 시리즈에 얼굴을 준다.
- *
- * ⚠️ 밀도는 **포트폴리오 전체 작품 수**로 정한다. 시리즈 하나만 보면 안 된다 —
- *    27점을 5개 시리즈로 나눈 작가는 시리즈마다 "6점이니 넉넉하게"가 되어
- *    **결국 27장이 전부 같은 구성**으로 나온다(실측: 같은 구성 20장 연속).
- * ⚠️ 무작위 금지(§12). 패턴은 고정이고 순서대로 돈다.
- */
-function autoCadence(total: number, grids: WorksLayout[]): WorksLayout[] {
-  const g1 = grids[0]!;
-  // 아주 적으면 한 점씩 크게 — 이때 반복은 단조로움이 아니라 **넉넉함**이다.
-  if (total <= 6) return ['hero'];
-  // 적당하면 크게 위주에 격자를 한 번씩 끼워 박자를 준다(8점을 전부 hero 로 뽑으면 8장이 똑같다).
-  if (total <= 14) return ['hero', 'hero', g1];
-  // ⚠️ 격자 밀도를 여러 개 섞지 말 것. 2점→4점→6점을 번갈아 쓰면 리듬이 아니라
-  //    **일관성 없음**으로 읽힌다(§12: 같은 디자인 언어 안에서의 변주여야 한다).
-  //    변주는 '크게 하나 + 작게 둘'(feature)과 격자의 교대가 만든다.
-  if (total <= 24) return ['feature', g1];
-  // 많으면 격자 비중을 늘려 쪽수를 줄인다.
-  return ['feature', g1, g1];
-}
-
-/**
- * 시리즈 하나(작품 배열) → 페이지 계획.
- *
- * 자동이 아니면 사용자가 고른 구성 하나로 통일하되 **분할만 균형 있게** 한다
- * (고른 구성은 그 사람의 디자인 언어다 — 마음대로 바꾸지 않는다, §32).
- *
- * @param total 포트폴리오 전체 작품 수(밀도 판정용). 없으면 이 시리즈 길이.
- * @param ctx   자동 편집이 구성을 **재서** 고르는 데 필요한 지면·기하. 없으면 고정 리듬.
- */
-export function planWorkPages(
-  items: PortfolioImage[], design: PdfDesign, total = items.length,
-  ctx?: { theme: PortfolioTheme; geom: GridGeometry; opened?: boolean },
-): WorkPagePlan[] {
-  if (items.length === 0) return [];
-  if (!design.auto) {
-    const per = WORKS_PER_PAGE[design.worksLayout];
-    return take(items, balancedSplit(items.length, per))
-      .map((group) => ({ composition: fitComposition(design.worksLayout, group.length), items: group }));
-  }
-
-  const plans: WorkPagePlan[] = [];
-  let rest = items;
-  // 시리즈의 첫 작품은 대형 한 장 — 여는 페이지가 있어야 다음 장들이 '이어지는 것'으로 읽힌다.
-  // (시리즈 여는 장이 이미 대표작을 실었으면 `opened` 로 건너뛴다 — 큰 그림이 연달아 두 장이면 리듬이 죽는다)
-  if (!ctx?.opened && rest.length >= 3 && total > 8) { plans.push({ composition: 'hero', items: rest.slice(0, 1) }); rest = rest.slice(1); }
-
-  const grids = ctx ? rankGrids(ctx.theme, design, ctx.geom) : (['grid', 'duo', 'index'] as WorksLayout[]);
-  const cadence = autoCadence(total, grids);
-  let k = 0;
-  while (rest.length > 0) {
-    const want = cadence[k % cadence.length]!;
-    k += 1;
-    const per = WORKS_PER_PAGE[want];
-    // 남은 게 정원보다 적으면 남은 수에 맞는 구성으로 — 빈 칸이 생기지 않게.
-    if (rest.length < per) {
-      plans.push({ composition: fitComposition(want, rest.length, true), items: rest });
-      break;
-    }
-    // 정원대로 담으면 **다음 장에 1점만** 남는 경우: 이번 장을 한 점 줄여 2+2 로 나눈다.
-    const leftover = rest.length - per;
-    const nextPer = WORKS_PER_PAGE[cadence[k % cadence.length]!];
-    const n = (leftover === 1 && per >= 2 && rest.length >= 3) ? per - 1
-      : (leftover > 0 && leftover < nextPer * 0.5 && per >= 2) ? Math.max(2, Math.ceil(rest.length / 2))
-        : per;
-    plans.push({ composition: fitComposition(want, n, true), items: rest.slice(0, n) });
-    rest = rest.slice(n);
-  }
-  return plans;
-}
-
-// ── 작품 페이지 레이아웃 분기 ──
-// hero:대형 단독 / label:뮤지엄 라벨 / full:전면 / feature:비대칭 / duo·grid·index:격자(gridWorksPage)
-function worksPages(theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[], label: string, running: string | undefined, composition: WorksLayout, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
-  // ⚠️ **뮤지엄 라벨은 라벨에 적을 게 있을 때만 뮤지엄 라벨이다.**
-  //    이 배치는 지면의 44% 를 캡션 칸으로 비워 두는데, 실서버 작품 372점 중 361점(97%)은
-  //    제목·재료·크기·연도가 **전부 비어 있다** — 그러면 페이지 절반이 아무것도 없는 흰 칸이 된다.
-  //    적을 게 없으면 조용히 `hero`(대형 단독)로 그린다. 고른 사람 입장에서 배신이 아니라,
-  //    "라벨에 넣을 정보가 없으니 작품을 크게" 가 그 의도에 더 맞다. 정보를 채운 작품은 그대로 라벨이다.
-  const labelHasContent = (a: PortfolioImage) =>
-    !captionParts(a, false).empty
-    || (design.desc !== 'none' && !!String(a.description ?? '').trim());
-
-  const out = ((): PortfolioPage[] => {
-    switch (composition) {
-      case 'hero': return heroWorksPage(theme, data, items[0]!, label, running, design, geom);
-      case 'label': return labelHasContent(items[0]!)
-        ? labelWorksPage(theme, data, items[0]!, label, running, design, geom)
-        : heroWorksPage(theme, data, items[0]!, label, running, design, geom);
-      case 'full': return fullWorksPage(theme, data, items[0]!, label, running);
-      case 'feature': return featureWorksPage(theme, data, items, label, running, design, geom);
-      default: return gridWorksPage(theme, data, items, label, running, composition, design, geom);
-    }
-  })();
-  // 첫 장이 작품 장이고, 뒤따르는 '이야기' 장은 글이다.
-  return out.map((p, i) => (i === 0
-    ? { ...p, kind: 'works' as const, works: items.length, composition, workIds: items.map((x) => x.id) }
-    : { ...p, kind: 'prose' as const }));
-}
-
-// 대형 단독 — 회화 한 점을 크게, 캡션은 **아래 기준선**에.
-//
-// ## 캡션 기준선 (2026-09-16 지면 체계 v2)
-// 예전엔 그림+캡션을 한 덩어리로 세로 가운데 정렬했다. 그러면 캡션 위치가 **그림 높이에 따라 장마다 달라진다**
-// — 세로 그림 장에서는 아래쪽에, 가로 그림 장에서는 한가운데에. 골든(ERICA)은 캡션을 아래 여백의 **한 줄에 고정**해
-// 책 전체가 한 선으로 꿰어진다. 그게 '일관성'이 눈에 보이는 방식이다.
-// 그래서 캡션 칸(`capZone`)을 **문서 전체에서 가장 긴 캡션** 높이로 잡아 바닥에 고정하고, 그림은 그 위 상자에서
-// 가운데 정렬한다. 캡션이 짧은 장은 칸 안에서 바닥에 붙어(justify-content:flex-end) 마지막 줄이 같은 높이에 온다.
-//
-// ## 설명이 길 때
-// 설명은 캡션 아래에 잇되, **그림을 지면의 55% 까지만 양보**하고 그래도 남으면 뒤 글 장으로 넘긴다(자르지 않는다).
-// 예전 상한(22%)은 두세 줄만 넘쳐도 새 장을 만들어 27점이 47쪽이 됐다(실측 A: 두 줄짜리 빈 장 7개).
-function heroWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
-  const avail = availH(theme);
-  const descOn = design.desc !== 'none';
-  const capW = theme.page.w - PAD(theme).x * 2;
-  const raw = descOn ? String(a.description ?? '').trim() : '';
-  const ownCap = captionBlockH(a);
-  const landscape = theme.page.w >= theme.page.h;
-  const aspect = Math.min(4, Math.max(0.25, geom.aspectOf(a)));
-
-  // ── 가로 지면 + 세로 작품이면 캡션을 **옆으로** ────────────────────────────
-  // ⚠️ 캡션을 아래 두면 그림이 **높이에서 먼저 걸린다**. 가로 지면(1414×1000)에서 세로 작품은
-  //    그림이 지면의 22~24% 밖에 못 쓰는데(골든 42~56%), 좌우는 텅 빈다 — 지면 모양과 작품
-  //    모양이 어긋난 만큼을 캡션 자리까지 더 빼앗기는 것이다. 옆에 두면 그림이 높이를 다 쓴다
-  //    (실측 24% → 33%, 같은 작품·같은 판형). 가로 작품에는 적용하지 않는다 — 그쪽은 폭에서
-  //    걸리므로 캡션을 옆에 두면 오히려 그림이 좁아진다.
-  const sideGap = 48;
-  let sideCapW = 300;
-  let sideImgW = Math.min(capW - sideGap - sideCapW, avail * aspect);
-  // 그림이 이보다 좁아지면 옆 캡션이 그림을 눌러 버린다 — 그럴 바엔 아래가 낫다.
-  const sideCap = landscape && (ownCap > 0 || !!raw) && aspect < 1.15 && sideImgW > 260;
-  // 옆 칸은 지면 높이를 통째로 쓸 수 있고 **설명을 늘려도 작품이 작아지지 않는다**(그림 폭은 이미 정해져 있다).
-  const sideLines = Math.max(2, Math.floor((avail - ownCap - 24) / DESC_LINE_H));
-  let side = sideCap ? descSplit(raw, sideCapW, sideLines) : null;
-  // 300px 칸(한 줄 22자)에서 몇 줄이 넘치면 칸을 지면의 46% 까지 넓혀 본다 — 그림이 조금 좁아지는 쪽이 두 줄짜리 이어짐 장보다 낫다
-  if (side?.rest) {
-    const wideCol = Math.round(capW * 0.46);
-    const wider = descSplit(raw, wideCol, sideLines);
-    if (!wider.rest) { side = wider; sideCapW = wideCol; sideImgW = Math.min(capW - sideGap - sideCapW, avail * aspect); }
-  }
-  // ── 아래 캡션(기준선) — 옆 칸에서 설명이 넘치면 아래 배치로 갈아타 한 장에 담을 수 있는지도 본다 ──
-  const zone = Math.max(geom.heroCapZone, ownCap);
-  const gap = 8, SAFETY = 24;
-  // 그림은 지면의 55% 까지만 양보한다. 다만 **그래도 몇 줄이 남아 새 장이 생길 판이면** 40% 까지 한 번 더 양보해
-  // 한 장에 다 담는다 — 두세 줄짜리 이어짐 장이 그림 15% 보다 훨씬 나쁘다(실측: 27점 중 3점이 그랬다).
-  // 40% 로도 안 들어가는 글은 진짜 긴 글이라 뒤 장으로 잇는다(그 장은 충분히 찬다).
-  const linesFor = (floorRatio: number) =>
-    Math.max(2, Math.floor((avail - zone - gap - SAFETY - Math.round(avail * floorRatio) - CAP_DESC_TOP) / DESC_LINE_H));
-  let below = descSplit(raw, capW, linesFor(0.55));
-  if (below.rest) { const deeper = descSplit(raw, capW, linesFor(0.40)); if (!deeper.rest) below = deeper; }
-
-  if (side && (!side.rest || below.rest)) {
-    // 캡션 칸은 그림과 같은 높이로 두고 글을 **그림 바닥선**에 맞춘다 — 한가운데 떠 있는 글보다 그림에 붙어 읽힌다.
-    const shownH = Math.round(Math.min(avail, sideImgW / aspect));
-    const sideInner = `
-      <div style="height:${avail}px;display:flex;align-items:center;gap:${sideGap}px">
-        <div style="flex:0 0 ${Math.round(sideImgW)}px;display:flex;align-items:center;justify-content:center">
-          ${img(a.url, `max-width:100%;max-height:${avail}px;object-fit:contain;display:block`)}
-        </div>
-        <div style="flex:1;min-width:0;height:${shownH}px;display:flex;flex-direction:column;justify-content:flex-end">
-          ${captionHtml(theme, a, 'left')}${descHtml(theme, side.head, 'left')}
-        </div>
-      </div>`;
-    const sidePage: PortfolioPage = { label, html: page(theme, data, sideInner, { running: running || undefined }) };
-    return side.rest
-      ? [sidePage, ...prosePages(theme, data, 'NOTE', artworkTitle(a), side.rest, `${artworkTitle(a)} 이야기`, { continuation: true })]
-      : [sidePage];
-  }
-
-  const descH = below.lines ? CAP_DESC_TOP + below.lines * DESC_LINE_H : 0;
-  const imgH = Math.max(120, avail - zone - descH - gap - SAFETY);
-  const capAlign: 'center' | 'left' = design.worksCaption === 'left' ? 'left' : 'center';
-
-  const inner = `
-    <div style="height:${avail}px;display:flex;flex-direction:column">
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">
-        ${img(a.url, `max-width:100%;max-height:${imgH}px;object-fit:contain;display:block`)}
-      </div>
-      <div style="flex:0 0 auto;min-height:${zone}px;width:100%;display:flex;flex-direction:column;justify-content:flex-end">
-        ${captionHtml(theme, a, capAlign)}${descHtml(theme, below.head, capAlign)}
-      </div>
-    </div>`;
-  const first: PortfolioPage = { label, html: page(theme, data, inner, { running: running || undefined }) };
-  // 지면에 못 담은 나머지는 **자르지 않고** 뒤 글 페이지로 잇는다.
-  return below.rest
-    ? [first, ...prosePages(theme, data, 'NOTE', artworkTitle(a), below.rest, `${artworkTitle(a)} 이야기`, { continuation: true })]
-    : [first];
-}
-
-// 전면 — 소프트 패널 위에 작품을 꽉 채우고(여백 안), 작은 캡션은 하단 좌측.
-function fullWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running?: string): PortfolioPage[] {
-  const { w, h } = theme.page;
-  // ⚠️ `artworkTitle()` 을 그대로 쓰면 제목 없는 작품에 '무제' 가 찍힌다 — 실데이터의 97% 다.
-  //    첫 줄 규칙(제목, 연도)은 captionParts 하나가 정한다.
-  const cp = captionParts(a, 'minimal');
-  // 가격을 켰으면 같은 줄 끝에(cp.meta 는 '제목만' 일 때 가격 한 줄뿐이다)
-  const meta = [captionStyle === 'kr' ? cp.head : [cp.head, displayYear(a.year)].filter(Boolean).join(' · '), ...cp.meta].filter(Boolean).join(' · ');
-  const inner = `
-    <div style="position:absolute;left:64px;right:64px;top:64px;bottom:96px;display:flex;align-items:center;justify-content:center">
-      ${img(a.url, `max-width:100%;max-height:100%;object-fit:contain;display:block`)}
-    </div>
-    <div style="position:absolute;left:64px;bottom:52px;font-size:12px;letter-spacing:0.08em;color:${theme.sub};overflow-wrap:anywhere">${esc(meta)}</div>`;
-  void w; void h;
-  return [{ label, html: page(theme, data, inner, { running, bare: true }) }];
-}
-
-// 뮤지엄 라벨 — 작품 + 캡션 블록(제목 크게·연도·재료·크기·상태·설명). 긴 설명은 뒤 글페이지로 넘긴다.
-//
-// ## 라벨을 옆에 둘지 아래에 둘지는 **판형이 아니라 그림 모양**으로 가른다 (2026-09-16)
-// 2026-09-13 규칙("세로 지면은 아래, 가로 지면은 옆")은 세로 지면의 **세로 작품**에서 틀렸다 — 그림을 지면 높이만큼
-// 세우면 오른쪽에 300px 넘는 빈 칸이 남는데, 라벨을 아래에 두느라 그 칸은 비우고 그림은 34% 칸에 밀린 설명 때문에
-// 줄어들었고, 두세 줄 넘친 설명이 **빈 장**을 만들었다(실측 A: 27점 → 47쪽). 그림을 세워도 옆에 ≥300px 이 남으면
-// 옆 칸을 쓴다 — 그러면 설명이 길어져도 그림이 안 줄고, 넘침 장이 거의 사라진다. 가로 그림은 예전처럼 아래.
-function labelWorksPage(theme: PortfolioTheme, data: PortfolioBookData, a: PortfolioImage, label: string, running: string | undefined, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
-  const { w } = theme.page;
-  const avail = availH(theme);
-  const px = PAD(theme).x;
-  const contentW = w - px * 2;
-  const aspect = Math.min(4, Math.max(0.25, geom.aspectOf(a)));
-  const sideGap = 56, minCol = 300;
-  const sideFits = avail * aspect + sideGap + minCol <= contentW;
-  let stackLabel = !sideFits;
-  let imgW = stackLabel ? contentW : Math.round(Math.min(avail * aspect, contentW - sideGap - minCol));
-  let colW = stackLabel ? contentW : contentW - imgW - sideGap;
-  const st = statusLabel(a);
-  const lines = labelLines(a);
-  const desc = design.desc !== 'none' ? String(a.description ?? '').trim() : '';
-  // 캡션 블록(제목·메타·상태) 높이 대략 예약 후, 남는 만큼 설명을 담고 나머지는 글페이지로.
-  // ⚠️ 제목이 없으면 그 줄을 안 그리므로 예약도 빼야 한다(안 그러면 헛자리가 남는다).
-  const showTitle = hasTitle(a);
-  const CAP_BLOCK = 44 + (showTitle ? 34 : 0) + lines.length * 28 + (st ? 24 : 0);
-  const DESC_L = 25; // 14 × 1.8
-  const descParas = desc ? proseText(desc).split(/\n{2,}/).map((x) => x.trim()).filter(Boolean) : [];
-  // 아래에 둘 땐 라벨이 지면을 너무 먹지 않게 한정한다 — 주인공은 작품이다. 그림은 55% 까지만 양보한다.
-  // 라벨을 아래 두면 설명이 본문 폭을 다 써서 한 줄이 88자가 된다 — 산문 상한을 건다.
-  const stackedRoom = (floor: number) => Math.max(0, Math.round(avail * (1 - floor)) - CAP_BLOCK);
-  const stackedW = proseColW(14, contentW);
-  const splitInto = (room: number, w: number) => (desc ? splitParagraphs(descParas, room, 1e9, 14, DESC_L, w, 14) : [[]]);
-  let descW = stackLabel ? stackedW : colW;
-  const sideRoom = Math.max(0, avail - CAP_BLOCK - 40);
-  let parts = splitInto(stackLabel ? stackedRoom(0.55) : sideRoom, descW);
-  // 몇 줄이 남아 새 장이 생길 판이면 순서대로 양보한다 — 두세 줄짜리 이어짐 장이 그림 조금 줄어드는 것보다 훨씬 나쁘다.
-  //  ① 옆 칸이면 **칸을 지면의 46% 까지 넓힌다**(그림은 그만큼만 좁아진다; 300px 칸은 한 줄 22자라 금방 넘친다)
-  //  ② 그래도 안 되면 **아래 배치로 갈아타고 그림을 40% 까지** 양보한다(대형 단독과 같은 규칙)
-  if (parts.length > 1 && !stackLabel) {
-    const wideCol = Math.round(contentW * 0.46);
-    const wider = splitInto(sideRoom, wideCol);
-    if (wider.length === 1) { parts = wider; colW = wideCol; descW = wideCol; imgW = contentW - wideCol - sideGap; }
-  }
-  if (parts.length > 1) {
-    const deeper = splitInto(stackedRoom(0.4), stackedW);
-    if (deeper.length === 1) { parts = deeper; stackLabel = true; imgW = contentW; colW = contentW; descW = stackedW; }
-  }
-  const head = parts[0] ?? [];
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
-  // 라벨 표식 — 짧은 잉크 룰 하나. 강조색 막대(3px)는 지면에 색을 뿌려 템플릿으로 읽혔다(2026-09-16).
-  const capBlock = `
-    <div style="width:44px;height:2px;background:${theme.ink};margin-bottom:20px"></div>
-    ${showTitle ? `<div style="font-family:${theme.display};font-size:24px;font-weight:${isSerif ? 400 : 600};letter-spacing:0.01em;line-height:1.3;color:${theme.ink};word-break:keep-all;overflow-wrap:anywhere">${esc(artworkTitle(a))}</div>` : ''}
-    ${lines.length ? `<div style="margin-top:14px;font-size:14px;line-height:2.0;color:${theme.sub}">${lines.map((l) => esc(l)).join('<br/>')}</div>` : ''}
-    ${st ? `<div style="margin-top:10px;font-size:13px;font-weight:600;color:${theme.accent};letter-spacing:0.02em">● ${esc(st)}</div>` : ''}
-    ${head.length ? `<div style="margin-top:24px;padding-top:20px;border-top:1px solid ${theme.line};max-width:${descW}px">
-      ${head.map((t) => `<p style="margin:0 0 12px;font-size:14px;line-height:${DESC_L}px;color:${theme.ink};word-break:keep-all;overflow-wrap:anywhere;text-align:${stackLabel ? (theme.proseAlign ?? 'left') : 'left'}">${esc(t).replace(/\n/g, '<br/>')}</p>`).join('')}
-    </div>` : ''}`;
-  const gap = 34;
-  const descH = head.reduce((h2, t) => h2 + estimateParaH(t, 14, DESC_L, descW, 12), 0) + (head.length ? 44 : 0);
-  const imgH = Math.max(200, avail - CAP_BLOCK - descH - gap);
-  const shownH = Math.round(Math.min(avail, imgW / aspect));
-  const inner = stackLabel
-    ? `
-    <div style="height:${avail}px;display:flex;flex-direction:column;justify-content:flex-end;gap:${gap}px">
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">
-        ${img(a.url, `max-width:100%;max-height:${imgH}px;object-fit:contain;display:block`)}
-      </div>
-      <div>${capBlock}</div>
-    </div>`
-    : `
-    <div style="display:flex;gap:${sideGap}px;align-items:center;height:${avail}px">
-      <div style="flex:0 0 ${imgW}px;height:${avail}px;display:flex;align-items:center;justify-content:center">
-        ${img(a.url, `max-width:${imgW}px;max-height:${avail}px;object-fit:contain;display:block`)}
-      </div>
-      <div style="flex:1;min-width:0;height:${shownH}px;display:flex;flex-direction:column;justify-content:flex-end">${capBlock}</div>
-    </div>`;
-  const firstHtml = page(theme, data, inner, { running: running || undefined });
-  const rest = parts.slice(1).flat();
-  return rest.length
-    ? [{ label, html: firstHtml }, ...prosePages(theme, data, 'NOTE', artworkTitle(a), rest.join('\n\n'), `${artworkTitle(a)} 이야기`, { continuation: true })]
-    : [{ label, html: firstHtml }];
-}
-
-// ── CV ──
-// 경력은 작가마다 편차가 극심하다(실서버에 72건짜리 작가가 있다). 한 장에 다 넣으려 하면
-// 페이지가 고정 크기라 **넘치는 만큼 그냥 잘려 나간다** — 게다가 잘렸다는 표시조차 없다.
-// 그래서 넣기 전에 높이를 계산해 여러 장으로 나눈다.
-//
-// 실측이 아니라 추정이다(빌더가 DOM 없는 순수 함수라 잴 수가 없다). 그래서 넉넉하게 잡는다 —
-// 좀 남는 건 괜찮지만 넘치면 글자가 사라진다.
-const CV_LINE_H = 23;   // 항목 한 줄 (13px / line-height 1.75)
-const CV_HEAD_H = 41;   // 섹션 제목 + 밑줄 + 여백
-const CV_SEC_GAP = 26;  // 섹션 사이 여백
-
-interface CvChunk { key: CareerKey; label: string; en: string; entries: string[]; cont: boolean }
-
-/** 한 항목이 몇 줄로 접히는지 추정 (한글은 글자폭이 넓어 넉넉히 잡는다) */
-function cvEntryLines(text: string, colW: number): number {
-  const perChar = 11.5; // 13px 한글 기준 근사
-  return Math.max(1, Math.ceil((text.length * perChar) / Math.max(colW, 120)));
-}
-
-/**
- * 경력 항목들을 페이지 → 단(column) 단위로 나눈다.
- * - 섹션 제목만 단 끝에 남는 고아를 막는다(제목 뒤에 최소 1줄은 붙인다)
- * - 섹션이 이어지면 다음 단에 제목을 다시 쓰고 `(계속)`을 붙인다 — 안 그러면 어느 섹션인지 알 수 없다
- */
-export function splitCvColumns(
-  sections: { key: CareerKey; label: string; en: string; entries: string[] }[],
-  colH: number,
-  colW: number,
-  colsPerPage: number,
-  firstPageColH: number,
-): CvChunk[][][] {
-  const pages: CvChunk[][][] = [];
-  let page: CvChunk[][] = [];
-  let col: CvChunk[] = [];
-  let used = 0;
-  let limit = firstPageColH;
-
-  const pushCol = () => {
-    page.push(col); col = []; used = 0;
-    if (page.length >= colsPerPage) { pages.push(page); page = []; limit = colH; }
-  };
-
-  for (const sec of sections) {
-    let cont = false;
-    let i = 0;
-    while (i < sec.entries.length) {
-      const headH = CV_HEAD_H;
-      // 제목만 들어가고 항목이 하나도 안 들어가면 이 단은 접는다(고아 방지)
-      if (used + headH + CV_LINE_H > limit && used > 0) { pushCol(); continue; }
-      const taken: string[] = [];
-      let h = used + headH;
-      while (i < sec.entries.length) {
-        const eh = cvEntryLines(sec.entries[i]!, colW) * CV_LINE_H;
-        if (h + eh > limit && taken.length > 0) break;
-        taken.push(sec.entries[i]!); h += eh; i++;
-      }
-      col.push({ key: sec.key, label: sec.label, en: sec.en, entries: taken, cont });
-      used = h + CV_SEC_GAP;
-      cont = true;
-      if (i < sec.entries.length) pushCol();
-    }
-  }
-  if (col.length) page.push(col);
-  if (page.length) pages.push(page);
-  return pages;
-}
-
+interface CvSection { key: CareerKey; label: string; en: string; rows: CvRow[]; dated: boolean }
 /**
  * 약력·경력 쪽에 실을 것 — [약력] 탭의 '싣는 항목'을 거친 값. 쪽을 만들지 말지(`buildPortfolioPages`)와 그리는 쪽(`cvPages`)이
  * **같은 판정**을 본다 — 따로 세면 약력을 다 껐는데 머리말만 있는 빈 쪽이 생긴다.
  */
-function cvContent(data: PortfolioBookData, design: PdfDesign) {
+function cvContent(data: PortfolioBookData, design: PdfDesign): { bio: string; sections: CvSection[] } {
   const c = normalizeCareer(data.career);
   const bio = design.cvShow.bio ? proseText(data.biography).trim() : '';
   const sections = CV_ORDER
-    .filter(({ key }) => design.cvShow[key] && (c[key] ?? []).length > 0)
-    .map(({ key, label, en }) => ({ key, label, en, entries: (c[key] ?? []).map(careerLineText).filter(Boolean) }))
-    .filter((s) => s.entries.length > 0);
-  return { bio, sections };
+    .filter(({ key }) => design.cvShow[key])
+    .map(({ key, label, en }) => { const rows = cvRows(c[key] ?? []); return { key, label, en, rows, dated: rows.some((r) => r.date.length > 0) }; })
+    .filter((s) => s.rows.length > 0);
+  return { bio: EMPTY_LINE.test(bio) ? '' : bio, sections };
 }
 
-function cvPages(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): PortfolioPage[] {
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
+interface CvScale { px: number; line: number; pad: number }
+const CV_SCALES: readonly CvScale[] = [{ px: 16, line: 28, pad: 20 }, { px: 15.5, line: 27, pad: 17 }, { px: 15, line: 26, pad: 14 }];
+interface CvPart { sec: CvSection; rows: CvRow[]; cont: boolean; h: number }
+
+/**
+ * 연락처 블록 — 약력 마지막 쪽 아래(또는 따로 한 쪽)에 실린다. 이메일·인스타그램·홈페이지는 눌리는 링크다.
+ * 홈페이지 줄을 끄면 QR 도 함께 뺀다(같은 것을 가리킨다).
+ * ⚠️ **'MADE WITH ARTLINK · artlink.cc' 를 되살리지 말 것** (2026-09-13 삭제). 이 PDF 는 작가가 갤러리·공모에 내는 **작가의 문서**다.
+ *    홈페이지 QR·주소는 다르다 — 작가의 홈페이지 주소이고, 작가가 자기 문서에 자기 주소를 적는 것이다.
+ */
+function contactBlock(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): { rows: string; h: number } {
+  const rows = printedContact(data, design);
+  const home = rows.find((r) => r.key === 'web')?.href ?? '';
+  const QR = 112, gap = 30, key = 86, kg = 18;
+  // QR 은 늘 **밝은 바탕에 어두운 점** — 어두운 지면에 흰 점으로 뒤집어 그리면 못 읽는 앱이 있다
+  const darkPaper = contrast(theme.bg, '#ffffff') > contrast(theme.bg, '#000000');
+  const svg = home ? (darkPaper ? qrSvg(home, theme.bg, QR - 18) : qrSvg(home, theme.ink, QR)) : '';
+  const qr = svg && darkPaper ? `<div style="box-sizing:border-box;width:${QR}px;height:${QR}px;padding:9px;background:${theme.ink}">${svg}</div>` : svg;
+  // ⚠️ 값 칸의 폭을 **글자에 맡기지 말 것**(auto 로 두고 space-between) — 사파리는 줄 안의 gap 을 빼고 폭을 잡아 이메일이 두 줄로 꺾이고,
+  //    한 줄로 잡아 둔 자리를 넘어 약력과 겹친다(2026-11-30 배포 전 점검에서 발견). 남는 폭을 전부 주고, 그 폭으로 줄 수를 센다.
+  const w = gridCols(theme).text - (qr ? QR + gap : 0) - key - kg;
+  const lines = rows.reduce((n, r) => n + countLines(r.value, bodyText(theme, 16), w), 0);
+  const html = `<div style="display:flex;align-items:flex-start;gap:${gap}px">
+    <div style="flex:1 1 0;min-width:0;font-size:16px;line-height:32px">${rows.map((r) => `<div style="display:flex;gap:${kg}px"><span style="flex:0 0 ${key}px;color:${theme.sub}">${esc(r.label)}</span><span style="flex:1 1 0;min-width:0;${WRAP}">${linkTo(r.href, esc(r.value), `border-bottom:1px solid ${theme.line}`)}</span></div>`).join('')}</div>
+    ${qr ? `<div style="flex:0 0 ${QR}px">${linkTo(home, qr, 'display:block')}</div>` : ''}
+  </div>`;
+  return { rows: html, h: Math.max(lines * 32, qr ? QR : 0) };
+}
+/** 약력 쪽 아래에 앉는 높이(위 선과 여백 포함) */
+const tailH = (block: number, photo: boolean) => 2 + 24 + Math.max(block, photo ? 32 + 12 + 150 : 0);
+function contactTail(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): string {
+  const g = gridCols(theme), p = PAD(theme), b = contactBlock(theme, data, design);
+  const photo = photoPlacement(data, design).contact ? `<div style="margin-top:12px">${portrait(tx(data.user.avatar), Math.min(g.label, 120), 150)}</div>` : '';
+  return `<div style="position:absolute;left:${p.x}px;right:${p.x}px;bottom:${p.bottom + 4}px;border-top:2px solid ${theme.ink};padding-top:24px">${
+    twoCol(g, `<div style="font-size:16px;font-weight:600;line-height:32px">연락처</div>${photo}`, b.rows)}</div>`;
+}
+/** 연락처만 있는 쪽 — 약력 쪽이 없을 때(또는 약력이 작품 앞에 있을 때) */
+function contactPage(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): string {
+  const g = gridCols(theme), lab = labelBlock(theme, g, bookName(data), 'CONTACT');
+  const photo = photoPlacement(data, design).contact ? `<div style="margin-top:36px">${portrait(tx(data.user.avatar), g.label, Math.round(Math.min(280, availH(theme) * 0.4)))}</div>` : '';
+  return page(theme, data, twoCol(g, lab.html + photo, `<div style="padding-top:6px">${contactBlock(theme, data, design).rows}</div>`));
+}
+
+/**
+ * 약력·경력 쪽. [이름 | 약력 글] 아래에 갈래마다 [갈래 이름 | 연도 · 내용] — 가는 선이 갈래를 가른다.
+ * 글이 길면 쪽을 넘기고 이어서 갈래를 놓는다(약력 글만 있는 빈 쪽을 만들지 않는다).
+ * @param reserve 마지막 쪽 아래에 비워 둘 높이(연락처). 글자를 한두 단계 줄이거나 고르게 펴서 **마지막 쪽 안에** 자리를 만든다.
+ */
+function cvPages(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign, reserve: number): PortfolioPage[] {
   const { bio, sections } = cvContent(data, design);
+  const H = availH(theme), W = availW(theme), g = gridCols(theme), land = isLandscapePaper(theme);
+  const align = theme.proseAlign ?? 'left';
+  // 단 수 — 자동이면 세로 용지는 한 단, 가로 용지는 두 단. [약력] 탭에서 직접 고를 수 있다
+  const cols = design.cvColumns === 'two' || (design.cvColumns === 'auto' && land) ? 2 : 1;
+  const colGap = land ? 64 : 44;
+  const colW = cols === 2 ? (W - colGap) / 2 : W;
+  const paras = bio ? toParas(bio) : [];
+  const head = labelBlock(theme, g, bookName(data), 'CURRICULUM VITAE');
+  const SEC_TOP = 40;
+  const pagesOf = (p: CvPart[][]) => Math.max(1, Math.ceil(p.length / cols));
 
-  // 단 수 — 자동이면 세로 용지는 한 단, 가로 용지는 두 단(가로에서 한 단이면 줄이 지나치게 길어져 읽기 나쁘다).
-  // [약력] 탭에서 한 단·두 단을 직접 고를 수 있다(2026-10-03). 약력 글의 폭은 단 수가 아니라 **용지**를 따른다.
-  const landscape = theme.page.w > theme.page.h;
-  const twoCol = design.cvColumns === 'two' || (design.cvColumns === 'auto' && landscape);
-  const cols = twoCol ? 2 : 1;
-  const gap = twoCol ? 64 : 0;
-  const contentW = theme.page.w - PAD(theme).x * 2;
-  const colW = (contentW - gap * (cols - 1)) / cols;
+  /** 한 단계의 글자 크기로 — 약력 글과 갈래를 놓아 본다 */
+  const build = (step: number) => {
+    const sc = CV_SCALES[step]!;
+    const bst = cvBioStyle(theme, paras, step);
+    const bioCols = paras.length ? flowText(paras, bst, () => H) : [];
+    const only = Math.max(0, bioCols.length - 1);                       // 글만 있는 앞쪽 수
+    const startY = Math.max(bioCols.length <= 1 ? head.h : 60, bioCols.length ? bioCols[bioCols.length - 1]!.used : 0) + SEC_TOP;
+    const share = sections.length === 0 || H - startY >= Math.min(240, H * 0.22);   // 글 아래에 이어서 놓을 자리가 있는가
+    const first = share ? startY : 0;
 
-  // 첫 장은 이름·약력이 자리를 먹는다.
-  // 값은 실측이다 — 아이브로우 18 / 이름 여백 14 / 이름 51(명조 34px)·48(고딕 32px) / 단 시작 여백 30.
-  // 예전 값(16+14+40·38+30)은 이름 높이를 10px 넘게 낮잡아 그만큼 경력이 아래로 넘쳤다.
-  const headBlock = 18 + 14 + (isSerif ? 51 : 48) + 30;
-  // 추정이 맞아떨어져도 글꼴 버전·기기에 따라 몇 px 어긋난다. 마지막 줄이 가장자리에 딱 붙으면
-  // 그 오차에 바로 잘리므로 쿠션을 둔다(글 페이지와 같은 값).
-  const SAFETY = 24;
+    const stRow = bodyText(theme, sc.px);
+    const dateW = Math.min(118, Math.max(46, ...sections.flatMap((s) => s.rows.flatMap((r) => r.date.map((d) => Math.ceil(textWidth(d, stRow)) + 4)))));
+    const textW = (s: CvSection) => (cols === 2 ? colW : g.text) - (s.dated ? dateW + 18 : 0);
+    const rowH = (s: CvSection, r: CvRow) => Math.max(1, r.date.length, r.text ? countLines(r.text, stRow, textW(s)) : 0) * sc.line;
+    const base = cols === 2 ? sc.pad + sc.line + 10 + 12 : sc.pad * 2 + 1;   // 갈래 하나의 바깥(선·여백·두 단이면 이름 줄)
+    const minH = cols === 2 ? 0 : sc.line + (design.cvEnglish ? 18 : 0);     // 한 단 — 이름 칸의 높이
+    const flow = (k: number, tail: number, pagesMax: number): CvPart[][] => {
+      const out: CvPart[][] = [];
+      let cur: CvPart[] = [], used = 0;
+      const capAt = (i: number) => {
+        const pg = Math.floor(i / cols);
+        return (H - (pg === 0 ? first : 0) - (pg === pagesMax - 1 ? tail : 0)) * k;
+      };
+      const push = () => { out.push(cur); cur = []; used = 0; };
+      for (const s of sections) {
+        let i = 0, cont = false;
+        while (i < s.rows.length) {
+          const cap = capAt(out.length);
+          let h = 0, n = 0;
+          while (i + n < s.rows.length) {
+            const rh = rowH(s, s.rows[i + n]!);
+            if (used + base + Math.max(minH, h + rh) > cap + 0.5) break;
+            h += rh; n += 1;
+          }
+          const left = s.rows.length - i;
+          // 갈래 이름 아래 한 줄만, 또는 다음 쪽에 한 줄만 남기지 않는다
+          if (n > 0 && n < left) {
+            if (left - n === 1 && n > 2) { n -= 1; h -= rowH(s, s.rows[i + n]!); }
+            if (n === 1 && left > 2 && used > 0) n = 0;
+          }
+          if (n === 0) {
+            // 자리가 모자란 단은 비우고 다음으로. 온 쪽인데도 안 들어가는 줄(아주 긴 한 줄)은 그래도 싣는다
+            if ((used > 0 || cap < H * 0.34) && out.length < 400) { push(); continue; }
+            n = 1; h = rowH(s, s.rows[i]!);
+          }
+          cur.push({ sec: s, rows: s.rows.slice(i, i + n), cont, h: base + Math.max(minH, h) });
+          used += base + Math.max(minH, h);
+          i += n; cont = true;
+          if (i < s.rows.length) push();
+        }
+      }
+      if (cur.length) push();
+      return out;
+    };
+    /** 마지막 쪽에서 가장 많이 찬 단의 높이(위에서 시작하는 자리 포함) */
+    const lastUsed = (p: CvPart[][]) => {
+      const pg = pagesOf(p);
+      return (pg === 1 ? first : 0) + Math.max(0, ...p.slice((pg - 1) * cols).map((c) => c.reduce((s, x) => s + x.h, 0)));
+    };
+    /** 갈래 쪽 n 장 안에(마지막 쪽 아래를 비우고) 들어가는가 */
+    const fit = (n: number, k: number): CvPart[][] | null => {
+      const p = flow(k, reserve, n);
+      return pagesOf(p) <= n && lastUsed(p) + reserve <= H + 0.5 ? p : null;
+    };
+    const total = (n: number) => only + (share ? Math.max(1, n) : 1 + n);
+    return { sc, bst, bioCols, only, share, dateW, flow, fit, total };
+  };
+  type Built = ReturnType<typeof build>;
 
-  // ⚠️ 약력 높이는 **줄바꿈을 세어야 한다**. 예전엔 글자 수만 폭으로 나눠 줄 수를 잡았는데,
-  // 화면에는 `\n`이 `<br/>`로 그대로 나가므로 짧은 줄이 여럿인 약력(학력/수상을 줄 나눠 적는 흔한 형태)에서
-  // 90~136px 씩 모자랐고, 그만큼 경력이 아래로 넘쳐 **잘려 나갔다**(4개 포맷 전부, 실측).
-  // 글 페이지가 쓰는 estimateParaH 와 같은 규칙으로 통일한다.
-  const BIO_FONT = 14, BIO_LINE = 25, BIO_GAP = 16;   // 14 × 1.8 — 산문 행간 규칙과 같다
-  // 약력도 산문이다 — 본문 폭을 다 쓰면 가로 판형에서 한 줄이 69자가 된다(실측).
-  const bioW = proseColW(BIO_FONT, landscape ? 900 : contentW);
-  const bioH = bio ? estimateParaH(bio, BIO_FONT, BIO_LINE, bioW, BIO_GAP) : 0;
+  let used: Built = build(0), parts: CvPart[][] = [];
+  if (sections.length) {
+    const plain = used.flow(1, 0, 1e9);
+    const goal = used.total(pagesOf(plain));
+    let got: { b: Built; p: CvPart[][]; n: number } | null = null;
+    // 같은 쪽수 안에서 — 안 들어가면 글자를 한두 단계 줄여 본다
+    for (let step = 0; step < CV_SCALES.length && !got; step++) {
+      const b = step === 0 ? used : build(step);
+      for (let n = 1; n <= 40; n++) {
+        if (b.total(n) > goal) break;
+        const p = b.fit(n, 1);
+        if (p) { got = { b, p, n }; break; }
+      }
+    }
+    // 그래도 모자라면 한 쪽 늘린다
+    if (!got) {
+      const b = used, n = pagesOf(plain) + 1;
+      for (let k = 1; k >= 0.35 && !got; k -= 0.08) { const p = b.fit(n, k); if (p) got = { b, p, n }; }
+    }
+    if (got) { used = got.b; parts = got.p; } else parts = plain;
+    // 여러 쪽이면 고르게 — 마지막 쪽에 몇 줄만 남지 않게
+    if (got && pagesOf(parts) > 1) {
+      let lo = 0.35, hi = 1;
+      const want = pagesOf(parts);
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        const p = got.b.fit(want, mid);
+        if (p) { if (pagesOf(p) === want) parts = p; hi = mid; } else lo = mid;
+      }
+    }
+    // 두 단이면 마지막 쪽의 두 단을 고르게 — 갈래 경계에서만 옮긴다
+    if (cols === 2) {
+      const pg = pagesOf(parts), at = (pg - 1) * 2;
+      const all = [...(parts[at] ?? []), ...(parts[at + 1] ?? [])];
+      const h = (l: CvPart[]) => l.reduce((x, y) => x + y.h, 0);
+      const cont = (parts[at + 1] ?? [])[0]?.cont;                      // 갈래가 두 단에 걸쳐 나뉘었으면 그 나눔을 지킨다
+      if (!cont && all.length > 1) {
+        let best = [parts[at] ?? [], parts[at + 1] ?? []] as [CvPart[], CvPart[]];
+        for (let i = 1; i < all.length; i++) {
+          const A = all.slice(0, i), B = all.slice(i);
+          if (Math.max(h(A), h(B)) < Math.max(h(best[0]), h(best[1])) - 1) best = [A, B];
+        }
+        parts = [...parts.slice(0, at), ...best];
+      }
+    }
+  }
+  const { sc, bst, bioCols, dateW } = used;
 
-  // 약력이 길어 첫 장에 경력 칸이 쓸 만큼 안 남으면, 약력을 글 페이지로 빼고 경력은 다음 장부터 시작한다.
-  // 억지로 같은 장에 밀어 넣으면 추정을 아무리 잘 해도 물리적으로 안 들어간다(약력만 600px 넘는 작가가 있다).
-  const MIN_COL_H = 200;
-  const bioOwnPage = bioH > 0 && availH(theme) - headBlock - bioH < MIN_COL_H;
-  const bioPages = bioOwnPage
-    ? prosePages(theme, data, 'CURRICULUM VITAE', bookName(data), bio, '약력')
-    : [];
+  const rowHtml = (s: CvSection, r: CvRow) => `<div style="display:flex;gap:18px;font-size:${sc.px}px;line-height:${sc.line}px">${
+    s.dated ? `<span style="flex:0 0 ${dateW}px;color:${theme.sub};white-space:nowrap;font-variant-numeric:tabular-nums">${r.date.map(esc).join('<br/>')}</span>` : ''}<span style="flex:1;min-width:0;${WRAP}">${esc(r.text)}</span></div>`;
+  const partHtml = (p: CvPart) => {
+    const name = `${esc(p.sec.label)}${p.cont ? ` <span style="font-size:13px;font-weight:400;color:${theme.sub}">(계속)</span>` : ''}`;
+    const rows = p.rows.map((r) => rowHtml(p.sec, r)).join('');
+    if (cols === 2) {
+      return `<div style="border-top:1px solid ${theme.line};padding:${sc.pad}px 0 11px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px;line-height:${sc.line}px"><span style="font-size:16px;font-weight:600">${name}</span>${design.cvEnglish ? `<span style="font-size:12.5px;letter-spacing:0.1em;color:${theme.sub};white-space:nowrap">${esc(p.sec.en)}</span>` : ''}</div>${rows}</div>`;
+    }
+    return `<div style="border-top:1px solid ${theme.line};padding:${sc.pad}px 0">${twoCol(g, `<div style="font-size:16px;font-weight:600;line-height:${sc.line}px">${name}</div>${design.cvEnglish ? `<div style="${smallCss(theme)};letter-spacing:0.1em">${esc(p.sec.en)}</div>` : ''}`, rows)}</div>`;
+  };
+  const secHtml = (pg: number, top: number) => {
+    const list = Array.from({ length: cols }, (_, i) => parts[pg * cols + i] ?? []);
+    if (list.every((x) => x.length === 0)) return '';
+    const inner = cols === 2
+      ? `<div style="display:flex;gap:${colGap}px;align-items:flex-start">${list.map((x) => `<div style="flex:1;min-width:0">${x.map(partHtml).join('')}</div>`).join('')}</div>`
+      : list[0]!.map(partHtml).join('');
+    return `<div style="margin-top:${top}px">${inner}</div>`;
+  };
+  const headHtml = (i: number) => twoCol(g, labelBlock(theme, g, bookName(data), 'CURRICULUM VITAE', { cont: i > 0 }).html,
+    bioCols[i] ? `<div style="padding-top:4px;max-width:${Math.round(bst.width)}px">${chunksHtml(theme, bioCols[i]!.chunks, bst, align)}</div>` : '');
 
-  const firstColH = availH(theme) - headBlock - (bioOwnPage ? 0 : bioH) - SAFETY;
-  // 이어지는 장은 아이브로우 + 작은 이름줄(18px)만 — 이것도 실측 기준
-  const contColH = availH(theme) - (18 + 14 + 30 + 30) - SAFETY;
-
-  // 경력이 하나도 없어도 약력은 반드시 실어야 한다. 예전엔 여기서 빈 배열이 나와
-  // **약력이 통째로 사라졌다**(경력 미입력 작가는 PDF에 약력이 아예 안 찍혔다).
-  const laid = sections.length === 0
-    ? (bioOwnPage ? [] : [[]])
-    : evenPages((k) => splitCvColumns(sections, contColH * k, colW, cols, firstColH * k));
-
-  const blockHtml = (b: CvChunk) => `
-    <div style="margin-bottom:${CV_SEC_GAP}px">
-      <div style="display:flex;align-items:baseline;gap:10px;border-bottom:1px solid ${theme.line};padding-bottom:7px">
-        <span style="font-size:${isSerif ? 16 : 15}px;font-weight:${isSerif ? 400 : 800};font-family:${theme.display}">${esc(b.label)}${b.cont ? ' <span style="font-size:11px;font-weight:400;color:' + theme.sub + '">(계속)</span>' : ''}</span>
-        ${design.cvEnglish ? `<span style="font-size:10px;letter-spacing:0.22em;color:${theme.sub}">${esc(b.en)}</span>` : ''}
-      </div>
-      <div style="margin-top:9px">
-        ${b.entries.map((e) => `<div style="font-size:13px;line-height:1.75;color:${theme.ink};overflow-wrap:anywhere">${esc(e)}</div>`).join('')}
-      </div>
-    </div>`;
-
-  return [...bioPages, ...laid.map((cols2, pi) => ({
-    label: pi === 0 ? 'CV' : `CV (${pi + 1})`,
-    html: page(theme, data, `
-      <div style="${eyebrowCss(theme)}">CURRICULUM VITAE${pi > 0 ? ' · 계속' : ''}</div>
-      ${pi === 0
-        ? `<div style="margin-top:14px;font-size:${isSerif ? 34 : 32}px;font-weight:${isSerif ? 400 : 700};font-family:${theme.display}">${esc(bookName(data))}</div>
-           ${bio && !bioOwnPage ? `<div style="margin-top:16px;font-size:${BIO_FONT}px;line-height:${BIO_LINE}px;color:${theme.ink};max-width:${bioW}px;text-align:${theme.proseAlign ?? 'left'};word-break:keep-all;overflow-wrap:anywhere">${esc(bio).replace(/\n/g, '<br/>')}</div>` : ''}`
-        : `<div style="margin-top:14px;font-size:18px;font-weight:${isSerif ? 400 : 600};font-family:${theme.display};color:${theme.sub}">${esc(bookName(data))}</div>`}
-      <div style="margin-top:30px;display:flex;gap:${gap}px;align-items:flex-start">
-        ${Array.from({ length: cols }, (_, ci) =>
-          `<div style="flex:1;min-width:0">${(cols2[ci] ?? []).map(blockHtml).join('')}</div>`).join('')}
-      </div>`),
-  }))];
+  const out: string[] = [];
+  for (let i = 0; i < used.only; i++) out.push(headHtml(i));
+  const nSec = sections.length ? pagesOf(parts) : 0;
+  out.push(headHtml(used.only) + (used.share && nSec ? secHtml(0, SEC_TOP) : ''));
+  for (let pg = used.share ? 1 : 0; pg < nSec; pg++) out.push(secHtml(pg, 0));
+  return out.map((x, i) => ({
+    label: i === 0 ? 'CV' : `CV (${i + 1})`,
+    // 마지막 쪽에 연락처 자리표 — 실을지는 `buildPortfolioPages` 가 정한다
+    html: page(theme, data, x + (i === out.length - 1 ? TAIL : '')),
+  }));
+}
+/** 약력 글의 크기 — 길면 한 단계 작게, 연락처 자리를 내느라 더 줄이기도 한다 */
+function cvBioStyle(theme: PortfolioTheme, paras: string[], step: number): FlowStyle {
+  const g = gridCols(theme);
+  const long = proseHeight(paras, flowStyle(theme, PROSE_SIZES[0]!, g.text)) > availH(theme) * 0.34 ? 1 : 0;
+  return flowStyle(theme, PROSE_SIZES[Math.min(2, long + step)]!, isLandscapePaper(theme) ? Math.min(g.text, 760) : g.text);
+}
+/** 연락처를 약력 마지막 쪽 아래에 앉힐 수 있는가 — 갈래가 있으면 `cvPages` 가 자리를 만든다. 글만 있는 약력은 남는 높이로 판정 */
+function cvTailRoom(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign, need: number): boolean {
+  const { bio, sections } = cvContent(data, design);
+  if (sections.length) return true;
+  const H = availH(theme);
+  const paras = toParas(bio);
+  const cols = flowText(paras, cvBioStyle(theme, paras, 0), () => H);
+  return cols[cols.length - 1]!.used + 48 + need <= H;
 }
 
 // ── 작품 목록 (List of Works) ──
+/** 작품 정보가 있는 작품이 절반은 되어야 목록을 만든다 — 번호와 쪽만 늘어선 표는 훑을 것이 없다(2026-11-30: 작품 정보가 하나도 없는 23권에도 만들어졌다) */
+export const worksIndexReady = (images: PortfolioImage[]): boolean => {
+  const list = images.filter((w) => w.url);
+  return list.length >= 6 && list.filter(hasCaption).length * 2 >= list.length;
+};
 /**
- * 도록의 관례 — 마지막에 실린 작품을 **썸네일·번호·쪽번호**로 한 번 더 보여준다.
- * 심사자가 "12번 작품" 이라고 부를 수 있고, 27점을 한 장에 훑을 수 있다(골든: 아라야조 마지막 장).
- * 작품이 6점 미만이면 만들지 않는다(훑을 것이 없다). 쪽번호는 앞 장들이 확정된 뒤에 안다 — 그래서 CV 앞에 온다.
+ * 도록의 관례 — 실린 작품을 [번호 · 작은 그림 · 제목·재료·크기(·가격) · 쪽] 표로. 심사자가 한 장으로 훑는다.
+ * **실린 순서대로**(시리즈로 묶어 싣는데 홈페이지 순서로 번호를 매겨 43권 중 10권이 어긋났다). 쪽번호는 앞 쪽들이 정해진 뒤에 안다.
  */
-function worksIndexPages(theme: PortfolioTheme, data: PortfolioBookData, pageOf: Map<number, number>, geom: GridGeometry): PortfolioPage[] {
-  const works = data.images.filter((w) => w.url);
-  if (works.length < 6) return [];
-  const avail = availH(theme);
-  const availW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const gap = landscape ? 28 : 24, rowGap = 26;
-  const capH = 36;                      // 번호·제목 한 줄 + 쪽 한 줄
-  const headH = 14 + 12 + 40 + 30;
-  // 열 수는 **한 장에 다 들어가는 가장 적은 열**로 — 27점을 4열로 두면 둘째 장에 7점만 남아 헐거워진다(실측).
-  // 6열이면 5줄로 한 장에 든다. 그래도 안 들어가면(작품이 아주 많으면) 기본 열로 나눈다.
-  const fitCols = (cols: number) => {
-    const cw = (availW - (cols - 1) * gap) / cols;
-    const th = Math.round(cw * 0.82);
-    const rows = Math.max(1, Math.floor((avail - headH + rowGap) / (th + capH + rowGap)));
-    return { cols, cellW: cw, thumbH: th, perPage: rows * cols };
-  };
-  const baseCols = landscape ? 6 : 4;
-  const onePage = [baseCols, baseCols + 1, baseCols + 2, baseCols + 3].map(fitCols).find((f) => f.perPage >= works.length);
-  const { cols, cellW, thumbH, perPage } = onePage ?? fitCols(baseCols);
-  const chunks: PortfolioImage[][] = [];
-  for (let i = 0; i < works.length; i += perPage) chunks.push(works.slice(i, i + perPage));
+function worksIndexPages(theme: PortfolioTheme, data: PortfolioBookData, works: PortfolioImage[], pageOf: Map<number, number>, geom: GridGeometry): { pages: PortfolioPage[]; room: number } {
+  if (!worksIndexReady(works)) return { pages: [], room: 0 };
+  const H = availH(theme), W = availW(theme), g = gridCols(theme), land = isLandscapePaper(theme);
+  const groups = groupBySeries(works, data.seriesInfo).filter((s) => s.images.length);
+  const named = groups.filter((s) => s.name);
+  const summary = [`${works.length}점`, ...(named.length && named.length <= 6 ? groups.map((s) => `${s.name || '그 밖'} ${s.images.length}`) : [])].join(' · ');
+  const head = labelBlock(theme, g, '작품 목록', 'LIST OF WORKS');
+  const sumN = countLines(summary, bodyText(theme, 15), g.text);
+  const top = Math.max(head.h, 10 + sumN * 25) + 40;
+  const cols = land ? 3 : 2, colGap = 44;
+  const colW = (W - (cols - 1) * colGap) / cols;
 
-  const cell = (a: PortfolioImage, n: number) => {
-    const aspect = Math.min(4, Math.max(0.25, geom.aspectOf(a)));
-    const w = Math.min(cellW, thumbH * aspect);
-    const p = pageOf.get(a.id);
-    return `
-      <div style="flex:0 0 ${Math.round(cellW)}px;max-width:${Math.round(cellW)}px;display:flex;flex-direction:column">
-        <div style="height:${thumbH}px;width:${Math.round(w)}px;display:flex;align-items:flex-end">
-          ${img(a.url, `max-width:100%;max-height:${thumbH}px;object-fit:contain;display:block`)}
-        </div>
-        <div style="margin-top:8px;font-size:11px;line-height:14px;color:${theme.ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}${captionParts(a, 'minimal').head ? ` · ${esc(captionParts(a, 'minimal').head)}` : ''}</div>
-        <div style="font-size:10.5px;line-height:14px;color:${theme.sub}">${p ? `p. ${p}` : ''}</div>
-      </div>`;
+  interface S { tw: number; th: number; title: number; titleL: number; meta: number; metaL: number; pad: number; detail: CaptionDetail }
+  const SIZES: S[] = [
+    { tw: 104, th: 84, title: 17, titleL: 24, meta: 13.5, metaL: 20, pad: 14, detail: 'full' },
+    { tw: 84, th: 64, title: 16, titleL: 22, meta: 13, metaL: 19, pad: 11, detail: 'compact' },
+    { tw: 64, th: 48, title: 15, titleL: 21, meta: 13, metaL: 18, pad: 9, detail: 'compact' },
+  ];
+  const textW = (s: S) => colW - 28 - s.tw - 20 * 3 - 46;
+  const rowH = (a: PortfolioImage, s: S) => {
+    const t = captionH(theme, a, textW(s), { title: s.title, titleL: s.titleL, meta: s.meta, metaL: s.metaL, gap: 2 }, s.detail);
+    return Math.max(s.th, t) + s.pad * 2 + 1;
   };
-  let n = 0;
-  return chunks.map((chunk, pi) => {
-    const rows: string[] = [];
-    for (let i = 0; i < chunk.length; i += cols) {
-      rows.push(`<div style="display:flex;gap:${gap}px;align-items:flex-start">${chunk.slice(i, i + cols).map((a) => cell(a, ++n)).join('')}</div>`);
+  // 단마다 위에서 아래로. `k` 로 용량을 줄이면 마지막 쪽의 단들이 고르게 찬다
+  const flow = (s: S, scale: (page: number) => number): PortfolioImage[][] => {
+    const out: PortfolioImage[][] = [];
+    let cur: PortfolioImage[] = [], used = 0;
+    for (const a of works) {
+      const h = rowH(a, s), pg = Math.floor(out.length / cols);
+      if (used + h > (H - (pg === 0 ? top : 0)) * scale(pg) && cur.length) { out.push(cur); cur = []; used = 0; }
+      cur.push(a); used += h;
     }
-    return {
-      label: pi === 0 ? '작품 목록' : `작품 목록 (${pi + 1})`,
-      kind: 'index' as const,
-      html: page(theme, data, `
-        <div style="${eyebrowCss(theme)}">LIST OF WORKS${pi > 0 ? ' · 계속' : ''}</div>
-        <div style="margin-top:12px;${proseTitleCss(theme, 30)}">작품 목록</div>
-        <div style="margin-top:30px;display:flex;flex-direction:column;gap:${rowGap}px">${rows.join('')}</div>`),
-    };
-  });
+    if (cur.length) out.push(cur);
+    return out;
+  };
+  let s = SIZES[0]!, list = flow(s, () => 1);
+  for (const t of SIZES) { const l = flow(t, () => 1); if (Math.ceil(l.length / cols) < Math.ceil(list.length / cols) || t === SIZES[0]) { s = t; list = l; } if (Math.ceil(list.length / cols) === 1) break; }
+  const n = Math.ceil(list.length / cols);
+  let lo = 0.2, hi = 1;
+  for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; const l = flow(s, (pg) => (pg === n - 1 ? mid : 1)); if (l.length <= n * cols) { list = l; hi = mid; } else lo = mid; }
+
+  let no = 0;
+  const numOf = new Map(works.map((a) => [a.id, ++no] as const));
+  const cell = (a: PortfolioImage) => {
+    const b = fitWork(a, s.tw, s.th, geom);
+    const cap: CapSize = { title: s.title, titleL: s.titleL, meta: s.meta, metaL: s.metaL, gap: 2 };
+    const p = pageOf.get(a.id);
+    return `<div style="display:flex;gap:20px;align-items:center;padding:${s.pad}px 0;border-top:1px solid ${theme.line}"><div style="flex:0 0 28px;font-size:13.5px;line-height:20px;color:${theme.sub}">${numOf.get(a.id)}</div><div style="flex:0 0 ${s.tw}px;height:${s.th}px;display:flex;align-items:center">${workHtml(a, b, geom)}</div><div style="flex:1;min-width:0">${captionHtml(theme, a, 'left', cap, s.detail)}</div><div style="flex:0 0 46px;text-align:right;font-size:13.5px;line-height:20px;color:${theme.sub};white-space:nowrap">${p ? `${p}쪽` : ''}</div></div>`;
+  };
+  const out: PortfolioPage[] = [];
+  // 마지막 쪽에 남는 높이 — 약력이 없는 책은 여기에 연락처를 싣는다(연락처만 있는 빈 장을 만들지 않는다)
+  const room = H - (n === 1 ? top : 0) - Math.max(0, ...list.slice((n - 1) * cols).map((l) => l.reduce((x, a) => x + rowH(a, s), 0)));
+  for (let pg = 0; pg < n; pg++) {
+    const part = list.slice(pg * cols, pg * cols + cols);
+    out.push({
+      label: pg === 0 ? '작품 목록' : `작품 목록 (${pg + 1})`, kind: 'index',
+      html: page(theme, data, `${pg === 0 ? twoCol(g, head.html, `<div style="padding-top:10px;font-size:15px;line-height:25px;color:${theme.sub};${WRAP}">${esc(summary)}</div>`) : ''}<div style="${pg === 0 ? 'margin-top:40px;' : ''}display:flex;gap:${colGap}px;align-items:flex-start">${Array.from({ length: cols }, (_, i) => `<div style="flex:1;min-width:0">${(part[i] ?? []).map(cell).join('')}</div>`).join('')}</div>${pg === n - 1 ? TAIL : ''}`),
+    });
+  }
+  return { pages: out, room };
 }
 
 // ── QR (동기 SVG) ──
@@ -2419,55 +2487,117 @@ function qrSvg(text: string, color: string, sizePx: number): string {
   } catch { return ''; }
 }
 
-// ── 마지막 장 — 연락처 · 홈페이지 QR · (있으면) 프로필 사진 ──
-/**
- * 예전엔 이름 하나가 빈 지면 한가운데 떠 있었다(실측 D — 20권 전부의 마지막 장이 '거의 빈 장'). 골든(ERICA·THALIA)은
- * 마지막 장을 이름·연락처·사진 두 칸으로 놓아 **닫는 장**으로 만든다. 여기서 홈페이지 QR 이 PDF 와 ArtLink 홈페이지를
- * 잇는다 — 심사자가 종이에서 화면으로 건너오는 길. 우리 이름은 여전히 적지 않는다(아래 ⚠️).
- */
-function contactHtml(theme: PortfolioTheme, data: PortfolioBookData, design: PdfDesign): string {
-  const name = bookName(data);
-  const isSerif = theme.titleSerif ?? (theme.display === SERIF);
-  // 실을 것은 작가가 항목마다 고른다(2026-10-03) — 예전엔 이메일·전화번호·인스타·홈페이지가 전부 자동으로 실렸고 끌 수 없었다
-  const printed = printedContact(data, design);
-  const home = design.contact.web ? tx(data.homepageUrl) : '';   // 주소 줄을 끄면 QR 도 함께 뺀다(같은 것을 가리킨다)
-  const rows = printed.map((r) => [r.label, r.value] as [string, string]);
-  const photo = design.contactPhoto ? tx(data.user.avatar) : '';
-  const contentW = theme.page.w - PAD(theme).x * 2;
-  const landscape = theme.page.w >= theme.page.h;
-  const photoW = photo ? Math.round(Math.min(contentW * 0.36, landscape ? 340 : 320)) : 0;
-  const photoH = Math.min(Math.round(photoW * 4 / 3), Math.round(availH(theme) * 0.7));
-  const qr = home ? qrSvg(home, theme.ink, 108) : '';
+// ══ 쪽 계획 — "몇 점인가"가 아니라 "어떻게 편집할 것인가" ═══════════
+export interface WorkPagePlan { composition: Composition; items: PortfolioImage[] }
 
-  // 사진이 없으면 글 덩어리를 지면 가운데 폭 520px 로 모은다 — 왼쪽에만 몰려 있으면 반쪽 장으로 읽힌다.
-  return page(theme, data, `
-    <div style="flex:1;display:flex;align-items:center;justify-content:${photo ? 'space-between' : 'center'};gap:64px">
-      <div style="${photo ? 'flex:1;min-width:0' : 'width:100%;max-width:520px'}">
-        <div style="${eyebrowCss(theme)}">CONTACT</div>
-        <div style="margin-top:14px;font-size:${isSerif ? 46 : 42}px;line-height:1.15;font-weight:${isSerif ? 400 : 700};font-family:${theme.display};letter-spacing:${isSerif ? '0.04em' : '-0.02em'};color:${theme.ink};word-break:keep-all;overflow-wrap:anywhere">${esc(name)}</div>
-        <div style="margin-top:36px;display:flex;flex-direction:column;gap:12px">
-          ${rows.map(([k, v]) => `
-            <div style="display:flex;gap:18px;align-items:baseline">
-              <span style="flex:0 0 84px;font-size:11px;letter-spacing:0.18em;color:${theme.sub}">${esc(k.toUpperCase())}</span>
-              <span style="font-size:16px;color:${theme.ink};overflow-wrap:anywhere">${esc(v)}</span>
-            </div>`).join('')}
-        </div>
-        ${qr ? `<div style="margin-top:40px;display:flex;align-items:flex-end;gap:16px">${qr}<div style="font-size:11px;line-height:16px;color:${theme.sub};max-width:220px;overflow-wrap:anywhere">작품과 소식을 홈페이지에서<br/>${esc(home.replace(/^https?:\/\//, ''))}</div></div>` : ''}
-      </div>
-      ${photo ? photoBlock(photo, photoW, photoH) : ''}
-    </div>`);
-  // ⚠️ **'MADE WITH ARTLINK · artlink.cc' 를 되살리지 말 것** (2026-09-13 삭제).
-  //    이 PDF 는 작가가 갤러리·공모에 내는 **작가의 문서**다. 거기에 우리 이름을 박는 건
-  //    남의 제출물을 우리 홍보물로 쓰는 것이고, 받는 쪽에는 '무료 툴로 만들었다'는 신호로 읽힌다.
-  //    끄는 옵션을 두는 것도 답이 아니다 — 기본값이 켜져 있으면 대부분 그대로 나간다.
-  //    홈페이지 QR·주소는 다르다 — **작가의** 홈페이지 주소이고, 작가가 자기 문서에 자기 주소를 적는 것이다.
-  // ⚠️ bare를 쓰면 안 된다. bare는 패딩·flex 래퍼 없이 배경만 깐 껍데기라 안쪽의 `flex:1`이 먹지 않고
-  //    내용이 위로 쏠린다(화이트 갤러리 마지막 장이 실제로 그랬다). 세로 중앙 정렬이 필요한 페이지는 일반 경로로.
+/**
+ * 남은 점수에 어울리는 구성 — 손으로 고른 배치에서 마지막 쪽이 모자랄 때. 1점은 한 점 쪽, 2점은 두 점씩(크게+작게를 골랐으면 그대로),
+ * 3점은 고른 배치 그대로(고른 배치는 그 사람의 뜻이다 — §32).
+ */
+const fitComposition = (want: WorksLayout, n: number): WorksLayout =>
+  n >= WORKS_PER_PAGE[want] ? want
+    : n === 1 ? (want === 'label' || want === 'full' ? want : 'hero')
+      : n === 2 ? (want === 'feature' ? 'feature' : 'duo')
+        : want;
+
+/**
+ * 이 용지·이 작품 비율에서 **작품이 가장 크게 실리는 격자** — 렌더러와 같은 풀이(`solveGrid`)로 잰다.
+ * 같은 '두 점씩'이 용지만 바꿔도 두 배 넘게 차이 난다(A4 세로 21% · 가로 45%, 정사각이 많은 작가).
+ */
+function rankGrids(theme: PortfolioTheme, design: PdfDesign, geom: GridGeometry): ('duo' | 'grid' | 'index')[] {
+  return (['duo', 'grid', 'index'] as const)
+    .map((k) => ({ k, c: solveGrid(WORKS_PER_PAGE[k], theme, design, geom).coverage }))
+    .sort((a, b) => b.c - a.c)
+    .map((x) => x.k);
+}
+
+/**
+ * 시리즈 하나(작품 배열) → 쪽 계획.
+ * 손으로 고른 배치면 그 구성 하나로 통일하되 **분할만 균형 있게**(고른 배치는 그 사람의 뜻이다 — 바꾸지 않는다, §32).
+ * 알아서 배치면 고른 디자인의 레시피(`portfolioRecipes.ts`)가 정한다.
+ *
+ * @param total 책 전체의 작품 수(밀도 판정용). 없으면 이 묶음의 길이.
+ * @param ctx   알아서 배치가 자리를 **재서** 고르는 데 필요한 지면·기하. 없으면 재지 않는 규칙만.
+ */
+export function planWorkPages(
+  items: PortfolioImage[], design: PdfDesign, total = items.length,
+  ctx?: { theme: PortfolioTheme; geom: GridGeometry; opened?: boolean },
+): WorkPagePlan[] {
+  if (items.length === 0) return [];
+  if (!design.auto) {
+    return take(items, balancedSplit(items.length, WORKS_PER_PAGE[design.worksLayout]))
+      .map((group) => ({ composition: fitComposition(design.worksLayout, group.length), items: group }));
+  }
+  const ranked = ctx ? rankGrids(ctx.theme, design, ctx.geom) : (['grid', 'duo', 'index'] as const);
+  return planRecipe(recipeKey(design.direction), items, {
+    portrait: ctx ? !isLandscapePaper(ctx.theme) : true,
+    total, opened: !!ctx?.opened,
+    aspect: (a) => (ctx ? ctx.geom.aspectOf(a) : 1),
+    described: (a) => !!descOf(a, design),
+    hasText: (a) => !captionParts(a).empty || !!descOf(a, design),
+    rowsFit: (a, b) => !!ctx && !!rowsLayout(ctx.theme, [a, b], design, ctx.geom),
+    pairFit: (a, b) => !!ctx && !!pairLayout(ctx.theme, a, b, design, ctx.geom),
+    bleedFit: (a, b) => !!ctx && !!bleedPairLayout(ctx.theme, a, b, design, ctx.geom),
+    group: ranked[0]!,
+  });
+}
+
+/** 디자인이 한 점 쪽의 크기를 정한다 — 갤러리 도록은 여백 넉넉히, 미니멀은 작게 */
+function heroLimit(theme: PortfolioTheme, key: RecipeKey, a: PortfolioImage, geom: GridGeometry, described: boolean): { w: number; h: number } | undefined {
+  const W = availW(theme), H = availH(theme), r = geom.aspectOf(a);
+  if (key === 'gallery' && !described) return isLandscapePaper(theme) ? { w: W * 0.86, h: H * 0.86 } : r < 1.1 ? { w: W * 0.862, h: H * 0.86 } : undefined;
+  if (key === 'minimal') return isLandscapePaper(theme) ? { w: W * 0.62, h: H * 0.82 } : { w: r < 0.95 ? W * 0.622 : W * 0.838, h: H * 0.6 };
+  return undefined;
+}
+
+function worksPages(theme: PortfolioTheme, data: PortfolioBookData, items: PortfolioImage[], label: string, running: string | undefined, composition: Composition, design: PdfDesign, geom: GridGeometry): PortfolioPage[] {
+  // ⚠️ **뮤지엄 라벨은 라벨에 적을 게 있을 때만 뮤지엄 라벨이다** — 적을 게 없으면 지면 절반이 빈 흰 칸이 된다. 그럴 땐 한 점 크게.
+  const a = items[0]!;
+  const key: RecipeKey = design.auto ? recipeKey(design.direction) : 'base';
+  const out = ((): PortfolioPage[] => {
+    switch (composition) {
+      case 'hero': return heroWorksPage(theme, data, a, label, running, design, geom, heroLimit(theme, key, a, geom, !!descOf(a, design)));
+      case 'label': return !captionParts(a).empty || !!descOf(a, design)
+        ? labelWorksPage(theme, data, a, label, running, design, geom)
+        : heroWorksPage(theme, data, a, label, running, design, geom);
+      case 'full': return fullWorksPage(theme, data, a, label);
+      case 'bleed': return items.length === 2 ? bleedPairPage(theme, data, items, label, running, design, geom) : bleedWorksPage(theme, data, a, label, running, design, geom);
+      case 'feature': return featureWorksPage(theme, data, items, label, running, design, geom);
+      case 'pair': return pairWorksPage(theme, data, items, label, running, design, geom);
+      case 'rows': return rowsWorksPage(theme, data, items, label, running, design, geom);
+      default: return gridWorksPage(theme, data, items, label, running, composition, design, geom);
+    }
+  })();
+  // 첫 쪽이 작품 쪽이고, 뒤따르는 '이야기' 쪽은 글이다
+  return out.map((p, i) => (p.kind === 'prose' ? p : { ...p, kind: 'works' as const, works: p.works ?? items.length, composition, workIds: p.workIds ?? (i === 0 ? items.map((x) => x.id) : []) }));
+}
+
+type BuildOpts = { forPdf?: boolean; preview?: boolean; design?: unknown };
+/** 쪽을 만들기 시작할 때 한 번 — 모듈 변수(이미지 방식·캡션 관례·이름 규칙·사진 크기)를 정하고 파생 테마를 만든다 */
+function begin(data: PortfolioBookData, opts?: BuildOpts): { design: PdfDesign; theme: PortfolioTheme } {
+  imgMode = opts?.forPdf ? 'pdf' : opts?.preview ? 'preview' : 'display';
+  // 디자인(색·판형·밀도·설명)을 입힌 파생 테마 — 아래 빌더 전부 이 theme + design 을 쓴다
+  const design = normalizePdfDesign(opts?.design ?? null);
+  captionStyle = design.captionStyle;
+  showPriceInCaption = design.showPrice;
+  nameSource = design.nameSource;
+  naturals = new Map(data.images.flatMap((i) => (i.url && i.width && i.height ? [[i.url, { w: i.width, h: i.height }] as const] : [])));
+  // 본문(여백·러닝요소)은 표지와 무관하게 **항상 일관**(archive 기준). 판형·색·글꼴은 design 이 override. 표지는 별도 레지스트리.
+  return { design, theme: applyDesign(themeById('archive'), design) };
+}
+
+/**
+ * 표지 한 쪽만 — [표지] 탭의 표지 고르기(20종 가까이)를 그릴 때 책 전체를 다시 짜지 않으려고.
+ * `next` 는 지금 책의 2쪽에 실린 작품(`pages[1].workIds`) — 넘기면 실제 표지와 같은 사진이 온다.
+ */
+export function buildCover(data: PortfolioBookData, opts?: BuildOpts & { next?: readonly number[] }): PortfolioPage {
+  const { design, theme } = begin(data, opts);
+  return { label: '표지', kind: 'cover', html: coverHtml(theme, data, design, opts?.next ?? []) };
 }
 
 /**
  * 포트폴리오 전체를 페이지 배열로 만든다 (순수 함수 — 미리보기와 PDF가 같은 결과를 쓴다).
- * 순서: 표지 → 작가노트 → (약력을 작품 앞에 두면 CV) → [시리즈 소개 → 작품…]× → 작품 목록 → (기본 자리의 CV) → 연락처
+ * 순서: 표지 → 작가노트 → (약력을 작품 앞에 두면 약력) → [시리즈 여는 쪽 → 작품…]× → 작품 목록 → (기본 자리의) 약력 + 연락처
  */
 export function buildPortfolioPages(
   data: PortfolioBookData,
@@ -2478,67 +2608,81 @@ export function buildPortfolioPages(
     preview?: boolean;
   },
 ): PortfolioPage[] {
-  imgMode = opts?.forPdf ? 'pdf' : opts?.preview ? 'preview' : 'display';
-  // 디자인(색·판형·밀도·설명)을 입힌 파생 테마 — 아래 빌더 전부 이 theme + design 을 쓴다
-  const design = normalizePdfDesign(opts?.design ?? null);
-  captionStyle = design.captionStyle;
-  showPriceInCaption = design.showPrice;
-  nameSource = design.nameSource;
-  // 본문(여백·러닝요소)은 표지와 무관하게 **항상 일관**(archive 기준). 판형·색·글꼴은 design 이 override. 표지는 별도 레지스트리.
-  const theme = applyDesign(themeById('archive'), design);
-  const pages: PortfolioPage[] = [{ label: '표지', html: coverHtml(theme, data, design), kind: 'cover' }];
+  void baseTheme;
+  const { design, theme } = begin(data, opts);
+  const body: PortfolioPage[] = [];
 
   const statement = design.cvShow.statement ? String(data.statement ?? '').trim() : '';
-  if (statement) pages.push(...statementPages(theme, data, statement, design).map((p) => ({ ...p, kind: 'prose' as const, part: 'statement' as const })));
+  if (statement) body.push(...statementPages(theme, data, statement, design).map((p) => ({ ...p, kind: 'prose' as const, part: 'statement' as const })));
 
-  // 약력·경력 — [약력] 탭에서 고른 자리(작품 앞이면 작가노트 바로 다음). 싣는 것이 하나도 없으면 쪽을 만들지 않는다
+  // 약력·경력 — [약력] 탭에서 고른 자리(작품 앞이면 작가노트 바로 다음). 싣는 것이 하나도 없으면 쪽을 만들지 않는다.
+  // 연락처는 약력 마지막 쪽 아래에 앉는다(약력이 뒤에 있을 때) — 연락처만 있는 마지막 장을 만들지 않는다.
   const cv = cvContent(data, design);
-  const cvBlock = (cv.bio || cv.sections.length > 0) ? cvPages(theme, data, design).map((p) => ({ ...p, kind: 'cv' as const })) : [];
-  if (design.cvPosition === 'before') pages.push(...cvBlock);
+  const hasCv = cv.bio !== '' || cv.sections.length > 0;
+  const contact = hasContactPage(data, design);
+  const need = contact ? tailH(contactBlock(theme, data, design).h, photoPlacement(data, design).contact) : 0;
+  const onCv = contact && hasCv && design.cvPosition === 'after' && need + 48 <= availH(theme) * 0.6 && cvTailRoom(theme, data, design, need);
+  const cvBlock = hasCv ? cvPages(theme, data, design, onCv ? need + 40 : 0).map((p) => ({ ...p, kind: 'cv' as const })) : [];
+  if (cvBlock.length) {
+    const last = cvBlock[cvBlock.length - 1]!;
+    cvBlock[cvBlock.length - 1] = { ...last, html: last.html.replace(TAIL, onCv ? contactTail(theme, data, design) : ''), ...(onCv ? { contact: true as const } : {}) };
+  }
+  if (design.cvPosition === 'before') body.push(...cvBlock);
 
   // 작품 쪽의 글(시리즈 소개·작품 설명)은 [작품] 탭의 정렬을 따른다 — 작가노트·약력의 정렬과 따로다(한 탭의 옵션은 그 쪽만 바꾼다)
   const worksTheme: PortfolioTheme = { ...theme, proseAlign: design.worksProseAlign };
-
-  // 격자 기하는 **포트폴리오 전체**에서 한 번 뽑는다 — 페이지마다 계산하면 장마다 작품
-  // 크기가 달라져 책이 흔들린다(§27). 비율을 모르면 정사각(1.0)으로 본다 = 옛 동작.
   const geom = gridGeometry(data);
-  // 작품 번호 = 문서 전체 순서(시리즈 소개 띠·작품 목록이 같은 번호를 쓴다)
-  const numberOf = (a: PortfolioImage) => data.images.findIndex((x) => x.id === a.id) + 1;
+  // 작품 번호 = **실린 순서**(시리즈로 묶은 순서). 시리즈 차례 띠·작품 목록이 같은 번호를 쓴다
+  const groups = groupBySeries(data.images, data.seriesInfo);
+  const printed = groups.flatMap((g) => g.images).filter((w) => w.url);
+  const numberOf = (a: PortfolioImage) => printed.findIndex((x) => x.id === a.id) + 1;
 
-  for (const g of groupBySeries(data.images, data.seriesInfo)) {
+  for (const g of groups) {
     let works = g.images;
     let opened = false;
     if (g.name && g.note) {
+      const series = () => prosePages(worksTheme, data, { title: g.name, en: 'SERIES', label: `${g.name} 소개`, text: g.note!, running: g.name }).map((p) => ({ ...p, kind: 'prose' as const }));
       if (design.auto) {
-        // 자동 편집이면 [소개 + 대표작]을 한 장으로 — 소개만 있는 빈 장을 만들지 않는다.
-        const merged = seriesOpenerPage(worksTheme, data, g.name, g.note, works[0], design, geom);
-        if (merged) { pages.push({ ...merged, kind: 'prose', works: 1, workIds: works[0] ? [works[0].id] : [] }); works = works.slice(1); opened = true; }
-        else pages.push(...prosePages(worksTheme, data, 'SERIES', g.name, g.note, `${g.name} 소개`).map((p) => ({ ...p, kind: 'prose' as const })));
+        // 알아서 배치면 [소개 + 첫 작품]을 한 쪽으로 — 소개만 있는 빈 쪽을 만들지 않는다
+        const first = works[0];
+        const merged = seriesOpenerPage(worksTheme, data, g.name, g.note, first, design, geom, first && heroLimit(worksTheme, recipeKey(design.direction), first, geom, !!descOf(first, design)));
+        if (merged) {
+          body.push(...merged.pages.map((p, i) => ({ ...p, kind: 'prose' as const, ...(i === 0 ? { works: 1, workIds: [works[0]!.id] } : {}) })));
+          works = works.slice(1); opened = true;
+        } else body.push(...series());
       } else {
-        // 수동 편집이면 [소개 + 썸네일 띠] — 고른 배치는 그대로 두고, 여는 장이 그 시리즈의 차례가 된다.
+        // 손으로 고른 배치면 [소개 + 작은 그림 띠] — 고른 배치는 그대로 두고, 여는 쪽이 그 시리즈의 차례가 된다
         const idx = seriesIndexPage(worksTheme, data, g.name, g.note, works, geom, numberOf);
-        if (idx) pages.push({ ...idx, kind: 'prose' });
-        else pages.push(...prosePages(worksTheme, data, 'SERIES', g.name, g.note, `${g.name} 소개`).map((p) => ({ ...p, kind: 'prose' as const })));
+        if (idx) body.push({ ...idx, kind: 'prose' });
+        else body.push(...series());
       }
     }
-    for (const plan of planWorkPages(works, design, data.images.length, { theme, geom, opened })) {
-      pages.push(...worksPages(worksTheme, data, plan.items, g.name || '작품', g.name || undefined, plan.composition, design, geom));
+    for (const plan of planWorkPages(works, design, data.images.length, { theme: worksTheme, geom, opened })) {
+      body.push(...worksPages(worksTheme, data, plan.items, g.name || '작품', g.name || undefined, plan.composition, design, geom));
     }
   }
 
-  // 작품 목록 — 작품 장들이 확정된 뒤라 쪽번호를 알 수 있다(표지가 1쪽).
-  const start = 1;
+  // 작품 목록 — 작품 쪽들이 정해진 뒤라 쪽번호를 안다(표지가 1쪽)
+  let onIndex = false;
   if (design.worksIndex) {
     const pageOf = new Map<number, number>();
-    pages.forEach((pg, i) => (pg.workIds ?? []).forEach((id) => { if (!pageOf.has(id)) pageOf.set(id, i + start); }));
-    pages.push(...worksIndexPages(theme, data, pageOf, geom));
+    body.forEach((pg, i) => (pg.workIds ?? []).forEach((id) => { if (!pageOf.has(id)) pageOf.set(id, i + 2); }));
+    const index = worksIndexPages(theme, data, printed, pageOf, geom);
+    onIndex = contact && !onCv && index.pages.length > 0 && index.room >= need + 56 && (design.cvPosition === 'before' || cvBlock.length === 0);
+    body.push(...index.pages.map((p, i, l) => {
+      const last = i === l.length - 1;
+      return { ...p, html: p.html.replace(TAIL, last && onIndex ? contactTail(theme, data, design) : ''), ...(last && onIndex ? { contact: true as const } : {}) };
+    }));
   }
 
-  if (design.cvPosition === 'after') pages.push(...cvBlock);
+  if (design.cvPosition === 'after') body.push(...cvBlock);
+  if (contact && !onCv && !onIndex) body.push({ label: '연락처', html: contactPage(theme, data, design), kind: 'contact', contact: true });
 
-  if (hasContactPage(data, design)) pages.push({ label: '연락처', html: contactHtml(theme, data, design), kind: 'contact' });
-  // 쪽번호를 여기서 채운다 — 장을 만드는 곳이 여럿이라 각자 세게 하면 반드시 어긋난다.
-  return pages.map((pg, i) => ({ ...pg, html: pg.html.split(FOLIO).join(String(i + start)) }));
+  // 표지는 마지막에 — 바로 다음 쪽에 실린 작품을 알아야 같은 그림을 연달아 놓지 않는다
+  const cover: PortfolioPage = { label: '표지', html: coverHtml(theme, data, design, body[0]?.workIds ?? []), kind: 'cover' };
+  const pages = [cover, ...body];
+  // 쪽번호를 여기서 채운다 — 쪽을 만드는 곳이 여럿이라 각자 세게 하면 반드시 어긋난다.
+  return pages.map((pg, i) => ({ ...pg, html: pg.html.split(FOLIO).join(String(i + 1)) }));
 }
 
 /** 내려받는 파일 이름(확장자 없이) — 문서에 찍히는 이름과 같은 규칙 */
@@ -2600,6 +2744,34 @@ export async function renderPagesToPdf(
   } finally {
     document.body.removeChild(host);
   }
+}
+
+/**
+ * 그 쪽에 쓰인 **글자**의 글꼴까지 받은 뒤에 굽는다 — 한글 웹 글꼴은 글자 묶음마다 파일이 따로라, 아직 안 쓴 글자는 요청조차 하지 않았다.
+ * 미리보기가 화면에서 먼 쪽을 그리지 않게 된 뒤로(`ScaledPage` content-visibility) 내려받는 순간에야 처음 쓰이는 글자가 있다 —
+ * `document.fonts.ready` 는 요청한 적 없는 글꼴을 기다리지 않는다. 8초 넘게 걸리면 그냥 간다(글꼴 서버가 죽어도 파일은 나와야 한다).
+ */
+export async function waitPageFonts(host: HTMLElement): Promise<void> {
+  const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+  if (!fonts?.load) return;
+  const want = new Map<string, Set<string>>();
+  const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    const el = n.parentElement, text = n.nodeValue ?? '';
+    if (!el || !text.trim()) continue;
+    const cs = getComputedStyle(el);
+    const family = cs.fontFamily.split(',')[0]?.trim();      // 첫 글꼴만 — 뒤의 대체 글꼴은 필요할 때 브라우저가 받는다
+    if (!family) continue;
+    const key = `${cs.fontWeight} 16px ${family}`;
+    const set = want.get(key) ?? new Set<string>();
+    for (const ch of text) set.add(ch);
+    want.set(key, set);
+  }
+  if (want.size === 0) return;
+  await Promise.race([
+    Promise.all([...want].map(([font, set]) => Promise.resolve().then(() => fonts.load(font, [...set].join(''))).catch(() => []))).then(() => fonts.ready).catch(() => undefined),
+    new Promise((r) => setTimeout(r, 8000)),
+  ]);
 }
 
 // 페이지 안 이미지가 다 뜰 때까지 대기 (decode까지 기다려야 캔버스에 빈 칸으로 찍히지 않는다)
@@ -2853,6 +3025,7 @@ export async function renderPagesToPptx(
   try {
     for (let i = 0; i < pages.length; i++) {
       host.innerHTML = pages[i].html;
+      await waitPageFonts(host);
       await waitPageImages(host);
       const slide = pptx.addSlide();
       slide.background = { color: bg };

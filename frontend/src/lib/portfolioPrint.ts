@@ -135,6 +135,9 @@ function shrinkOne(url: string, bg: string, spec: PrintImageSpec): Promise<strin
   });
 }
 
+/** 눌리는 자리를 진짜 링크로 — 엔진은 `data-href` 로만 적는다(미리보기는 버튼 안이라 링크가 들어가면 안 된다) */
+const withLinks = (html: string) => html.replace(/<a data-href="/g, '<a href="');
+
 /** 인쇄용 HTML 문서 — 장마다 판형(mm) 상자 하나, 그 안에 페이지 HTML 을 축소해 앉힌다 */
 export function buildPrintDocument(pages: PortfolioPage[], theme: PortfolioTheme, title: string): string {
   const { w, h, mmW, mmH } = theme.page;
@@ -149,7 +152,7 @@ html, body { margin: 0; padding: 0; background: ${theme.bg}; }
 .pg { width: ${mmW}mm; height: ${mmH}mm; overflow: hidden; position: relative; break-after: page; page-break-after: always; }
 .pg:last-child { break-after: auto; page-break-after: auto; }
 .in { transform-origin: 0 0; transform: scale(${scale.toFixed(6)}); width: ${w}px; height: ${h}px; }
-</style></head><body>${pages.map((p) => `<div class="pg"><div class="in">${p.html}</div></div>`).join('\n')}</body></html>`;
+</style></head><body>${pages.map((p) => `<div class="pg"><div class="in">${withLinks(p.html)}</div></div>`).join('\n')}</body></html>`;
 }
 
 /**

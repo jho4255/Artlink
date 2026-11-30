@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  entryInfoImageId, EDIT_SECTIONS, editHref, editSectionForTab, nextUncaptionedId, previewTabFor, recentValues, resolveEditEntry, sectionDone, tileLabel, uncaptionedCount,
+  entryInfoImageId, EDIT_SECTIONS, editHref, editReturn, editSectionForTab, nextUncaptionedId, previewTabFor, recentValues, resolveEditEntry, sectionDone, tileLabel, uncaptionedCount,
 } from '@/lib/homepageEdit';
 
 const w = (id: number, over: Partial<{ title: string; medium: string; sizeText: string; year: string }> = {}) =>
@@ -38,6 +38,19 @@ describe('묶음 — 작품이 첫 화면이다', () => {
     expect(resolveEditEntry('?tab=homepage-edit&section=cv&focus=zzz')).toEqual({ section: 'cv', focus: null, info: false, work: null });
     // 객체에 원래 있는 이름(toString 등)을 칸으로 착각하지 않는다
     expect(resolveEditEntry('?tab=homepage-edit&focus=toString').focus).toBeNull();
+  });
+
+  it('★ 포트폴리오 만들기에서 왔으면(from) 저장·취소·나가기가 그 화면으로 돌아간다 — 글을 고친 쪽까지(2026-11-30)', () => {
+    const back = (href: string) => editReturn(searchOf(href));
+    expect(back(editHref('intro', { focus: 'statement', from: 'portfolio' }))).toEqual({ href: '/mypage?tab=portfolio', state: { pfmPart: 'statement' } });
+    expect(back(editHref('cv', { focus: 'biography', from: 'portfolio' }))).toEqual({ href: '/mypage?tab=portfolio', state: { pfmPart: 'cv' } });
+    expect(back(editHref('works', { info: true, from: 'portfolio' }))).toEqual({ href: '/mypage?tab=portfolio', state: { pfmPart: null } });
+    // 그 밖의 길은 홈페이지로(예전 그대로)
+    for (const href of [editHref(), editHref('intro', { focus: 'statement' }), '/mypage?tab=homepage-edit&from=zzz']) expect(back(href), href).toBeNull();
+    // 다른 값은 그대로 읽힌다
+    expect(resolveEditEntry(searchOf(editHref('works', { info: true, work: 7, from: 'portfolio' })))).toEqual({ section: 'works', focus: null, info: true, work: 7 });
+    // 들어온 뒤 화면이 focus·do 를 주소에서 떼어도(규칙 60) 돌아갈 곳은 남는다
+    expect(editReturn('?tab=homepage-edit&section=intro&from=portfolio')).toEqual({ href: '/mypage?tab=portfolio', state: { pfmPart: 'statement' } });
   });
 
   it('작품 정보 창 바로 열기는 작품 묶음에서만', () => {

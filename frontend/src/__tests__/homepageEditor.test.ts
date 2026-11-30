@@ -54,7 +54,8 @@ describe('저장 바 — 모바일에서 하단 탭바에 가리지 않는다', 
   it('고친 것도 작품도 없으면 바를 그리지 않는다 · 고친 게 없으면 [저장] 대신 [내 홈페이지 보기]', () => {
     expect(editor).toContain('(dirty || images.length > 0) && (');
     // 고쳤으면 [취소]·[저장], 아니면 그 자리에 [내 홈페이지 보기] (버튼 속성에 `=>` 가 있어 `[^>]*` 로는 못 잡는다)
-    expect(editor).toMatch(/\{dirty \? \(\s*<>[\s\S]{0,900}?저장[\s\S]{0,200}?<\/>\s*\) : \(\s*<button[\s\S]{0,160}?>내 홈페이지 보기<\/button>/);
+    // 포트폴리오 만들기에서 왔으면 [포트폴리오로 돌아가기](2026-11-30)
+    expect(editor).toMatch(/\{dirty \? \(\s*<>[\s\S]{0,900}?저장[\s\S]{0,200}?<\/>\s*\) : \(\s*<button[\s\S]{0,200}?>\{back \? '포트폴리오로 돌아가기' : '내 홈페이지 보기'\}<\/button>/);
   });
 });
 
@@ -149,13 +150,13 @@ describe('옛 편집 화면이 되살아나지 않았다', () => {
     expect(myPage).toContain("focused && 'hidden'");
   });
 
-  it('읽기 화면(편집을 취소하면 나오던 옛 관리 화면)이 없다 — [취소] 는 공개 홈페이지로 간다', () => {
+  it('읽기 화면(편집을 취소하면 나오던 옛 관리 화면)이 없다 — [취소] 는 공개 홈페이지로(포트폴리오 만들기에서 왔으면 그 화면으로) 간다', () => {
     for (const f of editorFiles) {
       const code = strip(read(f));
       expect(code, f).not.toContain('등록된 약력이 없습니다');
       expect(code, f).not.toContain('setEditing(');
     }
-    expect(editor).toMatch(/onConfirm=\{\(\) => \{ setLeaveOpen\(false\); navigate\(home\); \}\}/);
+    expect(editor).toMatch(/onConfirm=\{\(\) => \{ setLeaveOpen\(false\); if \(back\) navigate\(back\.href, \{ state: back\.state \}\); else navigate\(home\); \}\}/);
   });
 });
 

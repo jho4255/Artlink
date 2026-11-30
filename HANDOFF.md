@@ -52,7 +52,11 @@ cd frontend && npm test    # 46 통과
 - ⚠️ 알려진 flaky 테스트 1건: `exhibition-extended.test.ts > 상세 조회 시 gallery 정보 포함` — 동시성 테스트 데이터 누수로 가끔 실패. 단독 재실행하면 통과(회귀 아님).
 
 ### 0-6. 최근 변경 이력 (이번 인계 직전 세션들, 최신순)
-- (2026-11-24, **실서버 배포**) **갤러리 결과물 개편**(CLAUDE.md 규칙 92 · 53) — 사용자: "결과물 퀄리티 점검 → 목업"(https://claude.ai/artifact/Btx9WUtbhETceu3D4CZ9gp) → "캡션은 그대로 유지하고 나머지는 너 말대로".
+- (2026-11-30, **실서버 배포**) **포트폴리오 제작 리뷰 후속 — 결함 8 · 결과물 9 · 제작 화면 5**(CLAUDE.md 규칙 93) — 사용자: "제작/결과물 디자인·UX·UI 상세 리뷰 → 목업"(https://claude.ai/artifact/YEVUkUyGmGc1JDXskY37TE) → "1,2,3 모두 반영해서 구현하자".
+  미리보기 = PDF(정렬·작품 크기) · '크게+작게' 깨짐 · 쓴 설명 149점 모두 실림(처음부터 켬) · 디자인마다 속지가 다름(`lib/portfolioRecipes.ts`) · 글자 폭을 재서 문장 끝에서 넘김(`lib/portfolioMetrics.ts`) · 캡션은 작품에 붙음 · 연락처는 약력 쪽 아래(눌리는 링크) ·
+  약력 연도 세로줄 · 표지 다섯 새로 · 쪽 줄/[한눈에] · 쪽 위 [작품 정보]·[글 고치기] · 처음 디자인 = 추천 첫째(이미 고른 작가는 한 값도 안 바뀐다). **프론트만** — 서버·스키마·환경 변수 변경 없음.
+  하니스 `scratchpad/portfolio-review-2026-11/README.md`(작가 75명 책 전수 점검 · 실제 작가 렌더는 git 제외).
+- (2026-11-24, **실서버 배포 cbd02a8**) **갤러리 결과물 개편**(CLAUDE.md 규칙 92 · 53) — 사용자: "결과물 퀄리티 점검 → 목업"(https://claude.ai/artifact/Btx9WUtbhETceu3D4CZ9gp) → "캡션은 그대로 유지하고 나머지는 너 말대로".
   작품 리스트(PDF·엑셀, 신설) · 출품 자료(작가마다 한 파일) · 정산서(전체·현금·카드·작가) · 지원서를 **글자가 살아 있는 PDF**(pdfmake + Pretendard OTF, 한자·이모지는 `GET /api/fonts/fallback`)로 ·
   전시 전체 작품 번호(작품 리스트·출품 자료·원본 ZIP 파일 이름) · 표기 정리는 문서에서만 · 도록은 전용 조판(펼침면 · 105쪽 → 64쪽 · 빈 쪽 0). 캡션 .hwp 는 그대로.
   서버: 새 라우트 `routes/fonts.ts`(로그인 · 구글 글꼴을 서버가 대신 받음 — Render 에서 바깥(fonts.googleapis.com·fonts.gstatic.com)으로 나가는 요청이 새로 생긴다) · 정산 응답 `respondedAt` · 지원자 `handle`. 스키마·환경 변수 변경 없음.

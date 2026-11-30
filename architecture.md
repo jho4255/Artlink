@@ -1407,6 +1407,8 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 
 ## 포트폴리오 아트디렉션 층 (2026-09-04)
 
+> ⚠️ 자동 편집의 배치 규칙은 2026-11-30 에 **디자인별 레시피**(`lib/portfolioRecipes.ts`)로 바뀌었다 — 맨 아래 「포트폴리오 제작 리뷰 후속」. 비율 측정·균형 분할·열 폭 규칙은 그대로다.
+
 포맷 엔진 위에 **"어떻게 편집할 것인가"를 정하는 층**을 얹었다. 템플릿을 버리지 않고,
 템플릿을 *디자인 언어*로 쓰는 편집기를 그 위에 둔 것이다.
 
@@ -2018,6 +2020,8 @@ operatorUserIds(ex)                알림 발송 대상 전부
 
 ## 포트폴리오 PDF v3 — 지면 체계 · 벡터 PDF · 세로×가로 · 버전 (2026-09-16)
 
+> ⚠️ '지면 체계 v2'(캡션 기준선 `heroCapZone` · 글 쪽 · 연락처 장 · 남은 2·3점 · 작품 목록)는 2026-11-30 에 다시 짰다 — 맨 아래 「포트폴리오 제작 리뷰 후속」.
+
 근거(조사 두 편, 이 세션 산출물 — 요지만):
 - **제출 관례**: 작품 10~20점(국내 공모는 10점 이내·A4 24~30장 제한이 흔함, 1년 내 신작 요구), 단일 PDF ≤10MB 안전(SeMA·리플랫)/≤20MB(오픈갤러리),
   사진 1,500~2,000px, 캡션은 작품명·연도·재료·**세로×가로** 4항목, 국내식은 연도가 재료 앞. 작가노트 150~300단어(≈A4 1장), CV ≤2쪽.
@@ -2434,6 +2438,8 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
 - **확인**: 프론트 `operationLinks.test.ts`(20 — 여러 역할이 들어오는 화면에 역할 전용 탭 주소를 손으로 적지 못하게 소스를 훑는다) · e2e `63-operator-links.spec.ts`(8).
 
 ## 포트폴리오 만들기(PDF) 화면 개편 (2026-10-03)
+
+> ⚠️ 2026-11-30 리뷰 뒤 바뀐 것(배치 레시피 · 글자 폭 표 · 캡션·연락처 자리 · 쪽 줄/한눈에 · 쪽에서 바로 고치기 · 처음 디자인)은 맨 아래 「포트폴리오 제작 리뷰 후속」이 먼저다.
 
 ### 왜
 마이페이지 [포트폴리오] 탭을 새 작가 계정으로 밟아 봤다(2026-10-02 조사, PC·아이폰·픽셀 · 크롬+WebKit).
@@ -3462,3 +3468,68 @@ P0 40/40 · P1 64/100 · P2 6/49. 의심 지점 S1~S14 중 12개가 실제로 �
 **검증** — frontend `galleryDocsText`·`operationPdfDocs`·`settlementPdf`·`applicationPdf`·`boothKit`·`galleryDocsGuards`(+ 도우미 `docTestUtils.ts`) ·
 backend `gallery-docs.test.ts` · e2e `24`·`27`·`28` · 하니스로 실제 내려받기(크롬): 출품 자료 ZIP 2.3~3.1초 2.9MB · 작품 리스트 0.4~1.2초 · 정산서 0.3~0.9초 · 한자·이모지 글꼴이 실제로 심겼는지(Noto Sans KR·Noto Emoji 부분 글꼴).
 
+## 포트폴리오 제작 리뷰 후속 — 결함 8 · 결과물 9 · 제작 화면 5 (2026-11-30, CLAUDE.md 규칙 93)
+
+사용자: "포트폴리오 제작기능의 제작/결과물 각각에 대한 디자인/UX/UI를 모두 상세히 리뷰 → 개선안을 반영한 목업 먼저" → **"1,2,3 모두 반영해서 구현하자"**
+(① 범위 전부 — 결함 → 결과물 → 화면 ② 처음 디자인 = 추천 첫째, 이미 고른 작가는 그대로 ③ 작품 설명은 쓴 작가에게 처음부터 켠다).
+목업 https://claude.ai/artifact/YEVUkUyGmGc1JDXskY37TE · 하니스 `scratchpad/portfolio-review-2026-11/README.md`. **프론트만 바뀌었다**(서버·스키마·환경 변수 변경 없음).
+
+### 왜 — 작품이 있는 작가 75명의 책 702쪽을 뽑아 쟀다
+| | 고치기 전 | 지금 |
+|---|---|---|
+| A1 미리보기 글 정렬 | 버튼 안이라 가운데(13쪽 중 7쪽이 PDF 와 다름) | 어긋난 글자 0 |
+| A2 미리보기 작품 크기 | 한 점 쪽 넓이 화면 36% ↔ PDF 49% | 같다 |
+| A3 크게+작게 | 75권 중 22권 깨짐(세로로 쌓은 칸의 `flex:0 0 폭` 이 높이가 됐다) | 0 |
+| A4 작품 설명 | 쓴 149점 중 47점만 실림(알아서 배치) | 149/149 (디자인 여섯 · 손 배치 · 용지 셋) |
+| A5 디자인 여섯 | 표지·색·글꼴만 다르고 속지가 같음 | 디자인마다 배치가 다름 |
+| A6 긴 작가노트 | 쪽을 42~64% 만 채우고 문장 중간에서 넘어감 | 쪽 끝까지 채우고 문장 끝에서 |
+| A7 작품 목록 번호 | 실린 순서와 다름(43권 중 10권) | 실린 순서 |
+| A8 프로필 사진 | 3:4 로 잘리고 두 번 나옴(15권) | 자르지 않고 한 번 |
+| B1 캡션 거리 | 13mm 넘게 떨어진 쪽 99 중 82 | 작품 바로 아래 5mm |
+| B2 글자 크기 | 8pt 아래가 58% | 글 10.4 · 약력 9.5 · 설명 9.2 · 캡션 11.3/8.6pt |
+| B3 마지막 장 | 연락처 몇 줄뿐 | 약력 쪽 아래(없으면 작품 목록 쪽 아래), 눌리는 링크 |
+
+### 구조
+```
+design(PdfDesign) ─ auto? ─┬─ 예 → planRecipe(design.direction)  lib/portfolioRecipes.ts   (무엇을 어느 쪽에)
+                            └─ 아니오 → balancedSplit(worksLayout)                         (고른 배치 그대로, 나누기만 고르게)
+                                   │  쪽 계획 { composition, items }
+                                   ▼
+lib/portfolioFormats.ts  worksPages → hero·label·full·bleed·pair·rows·feature·duo/grid/index   (그리기 — 크기는 전부 재서)
+                                   │  글의 줄 수·높이
+                                   ▼
+lib/portfolioMetrics.ts  글꼴 6종의 실제 폭 표 → countLines · proseHeight · flowText(문장 끝에서 넘김)
+```
+- **레시피는 '무엇을 어느 쪽에'만** 정하고 자리가 되는지는 엔진에 묻는다(`rowsFit`·`pairFit`·`bleedFit` — 그리는 함수와 같은 계산). 작가의 순서를 바꾸지 않고 무작위가 없다.
+- **한 점 쪽**: `placeBelow`(글 아래 — 글이 다 실리는 가장 큰 그림을 이분탐색) ↔ `placeSide`(글 옆)를 재서 `better`. 남는 글은 `storyPages`(자르지 않는다).
+- **글 쪽**: `prosePages` — [이름 칸 | 글 칸] 격자, 짧으면 크게, 몇 줄 남으면 글자를 한 단계 줄이거나 `evenPages`, 가로 용지는 두 단.
+- **약력**: `splitCvLine`·`cvRows`(앞의 날짜를 세로줄로) → `cvPages(reserve)` 가 글자를 한두 단계 줄여서라도 **마지막 쪽에 연락처 자리**를 만든다 → `contactTail`.
+  `TAIL` 자리표는 약력 마지막 쪽·작품 목록 마지막 쪽에 있고 `buildPortfolioPages` 가 채우거나 지운다. `PortfolioPage.contact` 로 화면이 그 쪽을 찾는다.
+- **링크**: 엔진은 `<a data-href>` 로만 적는다. 내려받기 `portfolioExport.pageLinks`(getClientRects → mm) → `pdf.link`, 인쇄 `portfolioPrint.withLinks`.
+- **표지**: 고르는 15종(`COVER_LAYOUTS`) + 디자인의 표지 다섯(`DESIGN_COVERS`). 자동 사진은 `coverOrder`(홈페이지 대표작 먼저, 2쪽과 겹치면 다른 작품) — 표지는 **맨 마지막에** 만든다(2쪽에 무엇이 실렸는지 알아야 한다).
+  `buildCover` 는 표지 한 쪽만(표지 고르기 20종을 그릴 때 책 전체를 다시 짜지 않는다).
+- **미리보기 사진**: t800 + `srcset="… {썸네일 폭}w" sizes="{원본 폭}px"` → 브라우저가 원본과 같은 크기로 놓는다. 작품 칸은 `min-width:100%`(비율을 아는 사진만).
+
+### 제작 화면 (`components/portfolio-maker/`)
+| 파일 | 바뀐 것 |
+|---|---|
+| `PortfolioMaker.tsx` | 머리 한 줄(제목·용지·상태·[작품·글], 1024px 은 상태가 다음 줄) · 처음 디자인(`initialDesign`) · [작품 정보] 창(`ArtworkMetaModal` — 같은 쪽 작품 오가기 `onSwitch`) · 돌아온 쪽으로 스크롤(`location.state.pfmPart`) · 쪽 줄은 `useDeferredValue` |
+| `PageRail.tsx` | **새** — PC 왼쪽 쪽 줄(보는 쪽을 따라온다) · 휴대폰 [한눈에] 격자 |
+| `BookPreview.tsx` | 쪽 위 단추 — [표지 고치기]·[작품 정보]·[글 고치기]·[실리는 정보 고치기] · `data-page-contact`·`data-page-part` |
+| `DesignRow.tsx` | 표지·속지를 함께 보이는 카드 — 지금 값으로 그리고 지금 것이 늘 표시(`isCurrentDirection`). 고른 카드만 매번 다시 그린다 |
+| `customizeTabs.tsx` | [표지] 내 작품으로 그린 표지 · 대표작 1점 먼저 · '이 디자인의 표지' / [작품] 디자인별 배치 한 줄 설명 · 설명이 실리는 작품 번호 |
+| `ScaledPage.tsx` | `text-align:start`(버튼 안에서도) · `content-visibility:auto` |
+
+`lib/portfolioMaker.ts`: `initialDesign`·`isMakerSaved`(저장한 적이 없으면 추천 첫째 · 홈페이지에서 고른 색·글꼴은 지킴) · `isCurrentDirection` · `resetTab`('처음' = 고른 디자인의 값) ·
+`printableAvatar`(우리 저장소 사진만 — 카카오 프로필 사진은 파일을 만들 때 받아 올 수 없다) · `pageWorks`.
+`lib/homepageEdit.ts`: `editHref(…, { from: 'portfolio' })` / `editReturn` — 글을 고치러 갔다가 저장·취소·나가기가 이 화면의 그 쪽으로 돌아온다.
+
+### 추천 점수 (`lib/portfolioDirection.ts`)
+처음 디자인이 추천 첫째라 점수가 곧 첫인상이다. 작품 정보가 없는 책을 '미니멀'로 올리던 값(+18)을 뺐다 — 미니멀의 속지는 작품을 작게 두므로 캡션도 없는 책에서는 빈 쪽에 작은 그림만 뜬다(75명 중 47명).
+지금 시작: 갤러리 도록 53 · 모아보기 10 · 작품 우선 8 · 에디토리얼 4(`node scratchpad/portfolio-review-2026-11/recs.mjs`).
+
+### 검증
+- `audit.mjs all` — 75권 × (디자인 7 + 손 배치 7) × 용지 3 × 크롬·사파리 엔진(`ENGINE=webkit`): 넘침·겹침·비율·쪽번호 0, 설명 149/149. `engines.mjs` 는 두 엔진의 줄 수·자리를 맞댄다(배포 전 점검에서 사파리만 연락처 이메일이 두 줄로 꺾이는 것을 찾아 고쳤다 — 값 칸에 남는 폭을 전부 준다).
+- 굽기 전에 `waitPageFonts` — 그 쪽에 쓰인 글자의 글꼴 묶음까지 받는다(미리보기가 먼 쪽을 그리지 않아 내려받을 때 처음 쓰이는 글자가 있다). 남은 것: 약력이 없는 11~13명의 연락처만 있는 끝 쪽 · 아주 긴 비율/미니멀의 작은 쪽 34.
+- `preview-vs-pdf.cjs` 13쪽 어긋난 글자 0 · `pf/download-check`(실제 내려받은 파일 ↔ 미리보기, 디자인 여섯 포함 13조합, 줄 밀림 ≤2px · 어두운 지면은 반전해 잰다) · `portfolio-maker/walk.js`(크롬·사파리 엔진 × 8화면).
+- 프론트 `portfolioMetrics`·`portfolioLinks`(신설)·`portfolioFormats`·`portfolioArtDirection`·`portfolioMaker`·`portfolioMakerScreen`·`homepageEdit(or)` · e2e `64`(L 8개 추가) · `65` · `72` 외.

@@ -57,8 +57,9 @@ const isFocus = (v: string | null): v is EditFocus => !!v && Object.prototype.ha
  *  - `info`  : 작품 묶음에서 정보 없는 첫 작품의 입력 창을 바로 연다("작품 정보 채우기"를 눌러 온 사람)
  *  - `work`  : `info` 와 함께 — **그 작품**의 입력 창을 연다(ArtLook 의 [크기 입력하기], 2026-10-04).
  *              제목만 있고 크기가 없는 작품은 '정보 없는 작품'이 아니라서, 없으면 엉뚱한 작품의 창이 열린다.
+ *  - `from`  : 포트폴리오 만들기에서 글을 고치러 왔다(2026-11-30) — 저장하거나 그냥 나가면 홈페이지가 아니라 **그 화면으로** 돌아간다.
  */
-export function editHref(section?: EditSectionId, opts: { focus?: EditFocus; info?: boolean; work?: number } = {}): string {
+export function editHref(section?: EditSectionId, opts: { focus?: EditFocus; info?: boolean; work?: number; from?: 'portfolio' } = {}): string {
   const sec = opts.focus ? FOCUS_SECTION[opts.focus] : section;
   let href = HOMEPAGE_EDIT_BASE;
   if (sec) href += `&section=${sec}`;
@@ -67,7 +68,16 @@ export function editHref(section?: EditSectionId, opts: { focus?: EditFocus; inf
     href += '&do=info';
     if (Number.isInteger(opts.work) && (opts.work as number) > 0) href += `&work=${opts.work}`;
   }
+  if (opts.from === 'portfolio') href += '&from=portfolio';
   return href;
+}
+
+/** 포트폴리오 만들기에서 온 길인가 — 그렇다면 돌아갈 주소(아니면 null). `part` 는 돌아가서 보여 줄 쪽 */
+export function editReturn(search: string): { href: string; state: { pfmPart: 'statement' | 'cv' | null } } | null {
+  const q = new URLSearchParams(search);
+  if (q.get('from') !== 'portfolio') return null;
+  const section = resolveEditEntry(search).section;
+  return { href: '/mypage?tab=portfolio', state: { pfmPart: section === 'intro' ? 'statement' : section === 'cv' ? 'cv' : null } };
 }
 
 export interface EditEntry {

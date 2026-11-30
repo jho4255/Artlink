@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>개선 휴대폰 한눈에</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 664px; overflow: hidden; background: #ffffff; color: #0f1115; font-family: 'Noto Sans KR', system-ui, sans-serif; font-size: 14px; word-break: keep-all">
+<div style="position: absolute; left: 0; top: 0; right: 0; height: 64px; background: #ffffff; border-bottom: 1px solid #eceef0; display: flex; align-items: center; padding: 0 24px"><span style="font-size: 30px; font-weight: 700; letter-spacing: -0.02em">Art<span style="color: #c4302b">Link</span></span></div>
+<div style="position: absolute; left: 24px; right: 24px; top: 64px; height: 52px; display: flex; align-items: center; justify-content: space-between"><span style="font-weight: 600">작품 12점 · 11쪽</span><button style="height: 44px; padding: 0 4px; border: 0; background: transparent; font: inherit; font-weight: 600; color: #0f1115; text-decoration: underline; text-underline-offset: 4px">한 쪽씩</button></div>
+<div style="position: absolute; left: 0; right: 0; top: 116px; bottom: 0; background: #f3f4f6; padding: 16px 24px; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 14px; row-gap: 14px; align-content: start">
+<sc-for list="{{ pages }}" as="p" hint-placeholder-count="9">
+<button style="padding: 0; border: 0; background: transparent; font: inherit; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; color: #6b7280"><img src="{{ p.src }}" alt="{{ p.alt }}" style="width: 104px; height: 147px; display: block; outline: 1px solid rgba(0,0,0,0.12)"><span style="font-size: 12px">{{ p.n }}</span></button>
+</sc-for>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 170px; background: #ffffff; border-top: 1px solid #e5e7eb">
+<div style="margin: 8px 24px 0; display: flex; padding: 2px; background: #f3f4f6; border-radius: 8px"><span style="flex: auto; height: 40px; display: inline-flex; align-items: center; justify-content: center">표지</span><span style="flex: auto; height: 40px; display: inline-flex; align-items: center; justify-content: center">작품</span><span style="flex: auto; height: 40px; display: inline-flex; align-items: center; justify-content: center">약력</span><span style="flex: auto; height: 40px; display: inline-flex; align-items: center; justify-content: center">색·글꼴</span><span style="flex: auto; height: 40px; display: inline-flex; align-items: center; justify-content: center">이름·연락처</span></div>
+<div style="margin: 8px 24px 0; display: flex; justify-content: space-between"><button style="height: 44px; padding: 0 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 500; color: #0f1115">작품 고르기</button><button style="height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #111827; color: #ffffff; font: inherit; font-weight: 500">PDF 저장</button></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 56px; border-top: 1px solid #eceef0; display: flex; align-items: center; justify-content: space-around; font-size: 11px; color: #6b7280"><span>홈</span><span>작가</span><span>갤러리</span><span>전시</span><span>모집공고</span><span>커뮤니티</span><span>ArtStory</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":664}}'>
+class Component extends DCLogic {
+renderVals() {
+const src = ['60c10d83a27fb46edb6c74a079ed77d2', '545052ca00dbd5db3748a031ecd07440', '82c49cfbdbe2d92541e2ea51276c4e82', '25568d15beab1d7a5c5fd8f3a390c8dd', '35c1f5eac04843b5e533789a1ccc8e53', 'fe623c6dd24daea1835402c0264a070c', 'd1f4d595d73c8342bdebe93c7bcd2fbe', '6c42832bf5cdb70615915c53e2a4c255', 'd028fa9946c4e830aaba41fe9c3561e8'];
+return { pages: src.map((id, i) => ({ n: String(i + 1), src: '/_blob/' + id, alt: (i + 1) + '쪽' })) };
+}
+}
+</script>
+</body>
+</html>

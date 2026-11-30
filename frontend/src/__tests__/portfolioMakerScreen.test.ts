@@ -107,7 +107,7 @@ describe('말 — 처음 온 작가가 읽는 글자', () => {
 
   it('작품 정보 안내는 누를 수 있다(작품 정보 입력 창으로) — 빨간 글씨 한 줄이 아니다', () => {
     const m = code(`${MAKER_DIR}/PortfolioMaker.tsx`);
-    expect(m).toMatch(/<TaskLine[\s\S]*?to=\{editHref\('works', \{ info: true \}\)\}/);
+    expect(m).toMatch(/<TaskLine[\s\S]*?to=\{editHref\('works', \{ info: true, from: 'portfolio' \}\)\}/);
   });
 
   it("편집 화면으로 가는 주소는 editHref 로 만든다 — 손으로 적은 'tab=homepage-edit' 가 없다", () => {
@@ -127,7 +127,7 @@ describe('저장 — 바로 내려받기가 기본', () => {
     expect(dlg.indexOf("'PDF로 저장'")).toBeLessThan(dlg.indexOf('onClick={print}'));
   });
 
-  it('★ 저장하기 전에 무엇이 실리는지 보여 준다(이름 · 마지막 장) — 저장 창과 꾸미기가 같은 함수를 쓴다', () => {
+  it('★ 저장하기 전에 무엇이 실리는지 보여 준다(이름 · 연락처) — 저장 창과 꾸미기가 같은 함수를 쓴다', () => {
     expect(dlg).toContain('printedInfo(book, design)');
     expect(dlg).toContain('이렇게 실립니다');
     expect(code(`${MAKER_DIR}/customizeTabs.tsx`)).toContain('printedInfo(book, design)');
@@ -270,7 +270,7 @@ describe('하니스·E2E 가 잡은 것', () => {
   it('★ 머리의 할 일은 판 없는 한 줄(compact)로 상태 옆에 — 판을 깔면 좁은 화면에서 표지가 첫 화면 밖으로 밀린다', () => {
     // 아이폰 SE(320×568)에서 표지가 2px 만 보였다(표지 y441, 아래 바 y442)
     const m = code(`${MAKER_DIR}/PortfolioMaker.tsx`);
-    expect(m).toMatch(/<TaskLine\s+compact\s+to=\{editHref\('works', \{ info: true \}\)\}/);
+    expect(m).toMatch(/<TaskLine\s+compact\s+to=\{editHref\('works', \{ info: true, from: 'portfolio' \}\)\}/);
     // 설명 줄은 없앴다(2026-10-03 사용자 요청) — 미리보기가 곧 설명이다
     expect(m).not.toContain('포트폴리오 PDF 입니다');
     expect(m).not.toContain('아래가 지금 만들어진 모습이에요');
@@ -311,7 +311,7 @@ describe('사용자 검토 — 이름 · 용지 · 쪽마다 따로', () => {
 
   it("오른쪽 위 단추는 '작품·글 추가·수정' — '내용 고치기' 는 자료를 넣는 곳으로 안 읽혔다", () => {
     expect(m).not.toContain('내용 고치기');
-    expect(m).toMatch(/<Link to=\{editHref\(\)\}[^>]*>\s*<Plus[^>]*\/> 작품·글 추가·수정/);
+    expect(m).toMatch(/<Link to=\{editHref\(undefined, \{ from: 'portfolio' \}\)\}[^>]*>\s*<Plus[^>]*\/> 작품·글 추가·수정/);
   });
 
   it('★ 용지는 맨 위에서 따로 고른다 — 상태 줄보다 위, [색·글꼴] 탭에는 없다', () => {
@@ -326,7 +326,7 @@ describe('사용자 검토 — 이름 · 용지 · 쪽마다 따로', () => {
   it('★ 디자인 카드는 용지를 바꾸지 않는다 — applyDirection 을 거치고, 카드 그림도 지금 용지로 그린다', () => {
     expect(m).toContain('commit(applyDirection(before, d))');
     expect(m).not.toMatch(/commit\(\{ \.\.\.before, \.\.\.d\.design/);
-    expect(code(`${MAKER_DIR}/DesignRow.tsx`)).toContain('page: design.page, auto: true');
+    expect(code(`${MAKER_DIR}/DesignRow.tsx`)).toContain('direction: d.key, page: design.page, desc: design.desc, auto: true');
   });
 
   it('★ 쪽마다 따로 — 글 정렬은 [작품]·[약력] 에 하나씩, 프로필 사진은 [약력]·[이름·연락처] 에 하나씩', () => {
@@ -339,7 +339,10 @@ describe('사용자 검토 — 이름 · 용지 · 쪽마다 따로', () => {
     const eng = code('lib/portfolioFormats.ts');
     expect(eng).toContain('const worksTheme: PortfolioTheme = { ...theme, proseAlign: design.worksProseAlign }');
     expect(eng).toContain('worksPages(worksTheme,');
-    expect(eng).toContain('const photo = design.contactPhoto ?');
+    // 사진은 책에 한 번만 — 어디에 실을지는 엔진과 화면(두 탭)이 같은 함수에 묻는다(2026-11-30)
+    expect(eng).toContain('photoPlacement(data, design).statement');
+    expect(eng).toContain('photoPlacement(data, design).contact');
+    expect(tabs).toContain('photoPlacement(book, design)');
   });
 
   it('[약력] 탭이 있다 — 싣는 항목 · 약력 자리 · 경력 배치 · 영문 머리말', () => {
@@ -357,8 +360,89 @@ describe('디자인 줄 — 여섯 다 보인다(2026-10-03 사용자 지적 "6�
     expect(row).toContain('DESIGN_DIRECTIONS.filter((d) => !first.some((f) => f.key === d.key))');
     for (const gone of ['모두 보기', '더 보기', '접기', 'setAll']) expect(row, gone).not.toContain(gone);
   });
-  it('설명 글(추천 이유)은 없다 — 이름과 표지 그림만', () => {
+  it('설명 글(추천 이유)은 없다 — 이름과 그림만', () => {
     expect(row).not.toMatch(/why\(|\.note\b/);
+  });
+});
+
+/** 2026-11-30 — 리뷰(https://claude.ai/artifact/YEVUkUyGmGc1JDXskY37TE) 뒤의 결정 */
+describe('미리보기 = PDF', () => {
+  const sp = code(`${MAKER_DIR}/ScaledPage.tsx`);
+  it('★ 쪽은 왼쪽에서 시작한다 — 쪽은 버튼 안에 그려지고 버튼은 글을 가운데로 맞춘다(13쪽 중 7쪽이 PDF 와 달랐다)', () => {
+    expect(sp).toContain("textAlign: 'left'");
+  });
+  it('★ 썸네일이 없는 사진을 원본으로 되돌릴 때 srcset·sizes 도 뗀다 — 남으면 없는 썸네일을 다시 부른다', () => {
+    expect(sp).toContain("im.removeAttribute('srcset')");
+    expect(sp).toContain("im.removeAttribute('sizes')");
+    // 이미 아는 사진은 처음부터 원본으로(문자열 치환이 srcset 까지 먹는다)
+    const pair = new RegExp(sp.match(/const THUMB_PAIR = \/(.+)\/g;/)![1]!, 'g');
+    const tag = '<img src="https://x/t800/1.jpg" data-full="https://x/1.jpg" srcset="https://x/t800/1.jpg 640w" sizes="1600px" loading="lazy"/>';
+    expect(tag.replace(pair, (_w, _t: string, full: string) => `src="${full}"`)).toBe('<img src="https://x/1.jpg" loading="lazy"/>');
+  });
+});
+
+describe('책 전체를 본다 · 그 자리에서 고친다', () => {
+  const m = code(`${MAKER_DIR}/PortfolioMaker.tsx`);
+  const pv = code(`${MAKER_DIR}/BookPreview.tsx`);
+  const rail = code(`${MAKER_DIR}/PageRail.tsx`);
+
+  it('★ 넓은 화면(1280px 이상)은 왼쪽 쪽 줄, 그 아래는 [한눈에] — 12점 책이 화면 11.6장 길이였다', () => {
+    expect(m).toContain('const rail = vp.w >= 1280;');
+    expect(m).toMatch(/\{rail && \(\s*<PageRail/);
+    expect(m).toMatch(/\{!rail && \(\s*<button/);
+    expect(m).toContain("{overviewOn ? '한 쪽씩' : '한눈에'}");
+    // 지금 보는 쪽은 줄 안에서만 데려온다 — scrollIntoView 는 바깥 화면까지 움직인다
+    expect(rail).not.toContain('scrollIntoView');
+    expect(rail).toContain("aria-current={on ? 'page' : undefined}");
+  });
+
+  it('★ 쪽 위에 그 쪽을 고치는 단추 — 작품이 실린 쪽은 [작품 정보](창), 글이 실린 쪽은 [글 고치기](다녀오면 이 화면으로)', () => {
+    expect(pv).toContain("const works = (p.workIds ?? []).length > 0;");
+    expect(pv).toMatch(/\{works && \([\s\S]{0,160}onEditWorks\(i\)/);
+    expect(pv).toContain("editHref('intro', { focus: 'statement', from: 'portfolio' })");
+    expect(pv).toContain("editHref('cv', { focus: 'biography', from: 'portfolio' })");
+    // 창은 홈페이지 편집과 같은 것 · 저장도 같은 길
+    expect(m).toContain('<ArtworkMetaModal');
+    expect(m).toContain('api.patch(`/portfolio/images/${id}`');
+  });
+
+  it('★ 이 화면에서 홈페이지 편집으로 가는 모든 길은 저장하면 돌아온다(from) — 글 하나 고치고 홈페이지에 떨어지지 않게', () => {
+    const calls = makerCode.match(/editHref\([^)]*\)/g) ?? [];
+    expect(calls.length).toBeGreaterThan(5);
+    for (const c of calls) expect(c, c).toContain("from: 'portfolio'");
+    const ed = code('components/homepage-edit/HomepageEditor.tsx');
+    expect(ed).toContain('const back = editReturn(location.search);');
+    expect(ed).toContain("if (back) { navigate(back.href, { state: back.state }); return; }");
+    // 돌아올 주소를 주소에서 떼지 않는다(focus·do·work 만 뗀다)
+    expect(ed).not.toContain("q.delete('from')");
+  });
+
+  it('★ 처음 디자인(추천 첫째)은 파일을 만들 때 함께 저장된다 — 다음에 와도 같은 책이 열린다', () => {
+    expect(m).toContain('initialDesign(saved, isMakerSaved(saved) ? undefined : recommendDirections(');
+    expect(m).toMatch(/beforeExport=\{\(\) => \{\s*if \(versionRef\.current === null && !isMakerSaved\([\s\S]{0,160}\) schedule\(designRef\.current, null\);/);
+  });
+
+  it('★ 표지 고르기는 내 작품으로 — 회색 상자가 아니다. 대표작 1점이 맨 앞', () => {
+    const tabs = code(`${MAKER_DIR}/customizeTabs.tsx`);
+    expect(tabs).toContain("const COVER_GROUPS: CoverGroup[] = ['대표작 1점', '여러 작품', '색 배경', '심플', '사진 없이'];");
+    expect(tabs).toContain('buildCover(book, {');
+    // 2쪽과 같은 그림을 피한 표지 — 실제 책과 같은 정보를 넘긴다
+    expect(code(`${MAKER_DIR}/CustomizePanel.tsx`)).toContain('next={pages[1]?.workIds}');
+  });
+
+  it('★ 카카오 사진 등 실을 수 없는 프로필 사진은 엔진에 넘기지 않는다 — 빈 칸으로 저장되던 것', () => {
+    expect(m).toContain('const avatar = printableAvatar(user.avatar, portfolio.images, window.location.origin);');
+    expect(m).not.toContain('avatar: user.avatar');
+  });
+});
+
+describe('PDF 의 링크 — 이메일 · 인스타그램 · 홈페이지', () => {
+  it('내려받는 PDF 는 자리를 재서 링크를 얹고, 인쇄 문서는 진짜 링크로 바꾼다 · 쪽 HTML 에는 href 가 없다', () => {
+    const ex = code('lib/portfolioExport.ts');
+    expect(ex).toContain('pdf.link(');
+    expect(ex).toContain('[data-href]');
+    expect(code('lib/portfolioPrint.ts')).toContain('data-href=');
+    expect(code('lib/portfolioFormats.ts')).not.toMatch(/<a href=/);
   });
 });
 

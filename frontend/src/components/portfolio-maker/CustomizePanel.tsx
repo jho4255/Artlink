@@ -4,7 +4,7 @@ import { RotateCcw, Undo2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { CUSTOMIZE_TABS, type CustomizeTab } from '@/lib/portfolioMaker';
-import type { PdfDesign, PortfolioBookData } from '@/lib/portfolioFormats';
+import type { PdfDesign, PortfolioBookData, PortfolioPage } from '@/lib/portfolioFormats';
 import type { PortfolioImage } from '@/types';
 import { priceLabel } from '@/lib/artwork';
 import { CoverTab, CvTab, InfoTab, StyleTab, WorksTab } from './customizeTabs';
@@ -25,7 +25,7 @@ export const SHEET_VH = 0.52;
  * 한 탭의 옵션은 그 쪽만 바꾼다. 맨 아래 [처음 상태로] 도 **그 탭만** 되돌린다(`resetTab`).
  * 묶음을 바꾸면 부모가 미리보기를 그 묶음이 바꾸는 쪽으로 데려간다(`pageIndexForTab`).
  */
-export default function CustomizePanel({ wide, tab, onTab, onClose, onReset, undo, onUndo, design, patch, book, works }: {
+export default function CustomizePanel({ wide, tab, onTab, onClose, onReset, undo, onUndo, design, patch, book, works, pages }: {
   /** 넓은 화면(lg 이상)인가 — 패널이냐 시트냐 */
   wide: boolean;
   tab: CustomizeTab;
@@ -40,6 +40,8 @@ export default function CustomizePanel({ wide, tab, onTab, onClose, onReset, und
   patch: (p: Partial<PdfDesign>) => void;
   book: PortfolioBookData;
   works: PortfolioImage[];
+  /** 지금 만들어진 쪽들 — 표지 고르기(2쪽과 같은 그림을 피한다)·작품 설명이 실린 수 */
+  pages: PortfolioPage[];
 }) {
   const body = useRef<HTMLDivElement>(null);
   // 묶음을 바꾸면 그 묶음의 첫머리부터
@@ -103,8 +105,8 @@ export default function CustomizePanel({ wide, tab, onTab, onClose, onReset, und
 
   const content: ReactNode = (
     <>
-      {tab === 'cover' && <CoverTab design={design} patch={patch} works={works} />}
-      {tab === 'works' && <WorksTab design={design} patch={patch} workCount={works.length} pricedCount={works.filter((w) => priceLabel(w) != null).length} />}
+      {tab === 'cover' && <CoverTab design={design} patch={patch} works={works} book={book} next={pages[1]?.workIds} />}
+      {tab === 'works' && <WorksTab design={design} patch={patch} works={works} pages={pages} pricedCount={works.filter((w) => priceLabel(w) != null).length} />}
       {tab === 'cv' && <CvTab design={design} patch={patch} book={book} />}
       {tab === 'style' && <StyleTab design={design} patch={patch} />}
       {tab === 'info' && <InfoTab design={design} patch={patch} book={book} />}

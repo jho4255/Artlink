@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>작품 정보 고치기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 560px; height: 760px; box-sizing: border-box; background: #ffffff; color: #0f1115; font-family: 'Noto Sans KR', system-ui, sans-serif; font-size: 14px; word-break: keep-all; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden">
+<div style="height: 60px; padding: 0 22px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5e7eb"><h2 style="margin: 0; font-size: 16px; font-weight: 600">작품 정보</h2><span style="font-size: 13px; color: #6b7280">6쪽에 실린 2점</span></div>
+<div style="padding: 18px 22px; display: flex; gap: 10px; border-bottom: 1px solid #f0f1f3">
+<button style="display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 14px 0 8px; border: 1px solid #0f1115; box-shadow: inset 0 0 0 1px #0f1115; border-radius: 10px; background: #ffffff; font: inherit; font-weight: 600; color: #0f1115"><img src="/_blob/356b90017f298a2f29a6f72f6b9367e1" alt="" style="width: 48px; height: 48px; display: block">얕은 빛</button>
+<button style="display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 14px 0 8px; border: 1px solid #d1d5db; border-radius: 10px; background: #ffffff; font: inherit; color: #4b5563"><img src="/_blob/5ad71eddbcfcba546d984b0d272e0ee1" alt="" style="width: 38px; height: 48px; display: block">썰물</button>
+</div>
+<div style="flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563">작품명<input type="text" value="얕은 빛" style="height: 44px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 12px; font: inherit; font-size: 15px; color: #0f1115"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563">제작연도<input type="text" value="2025" style="height: 44px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 12px; font: inherit; font-size: 15px; color: #0f1115"></label>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563">재료<input type="text" value="캔버스에 유채" style="height: 44px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 12px; font: inherit; font-size: 15px; color: #0f1115"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563">크기(세로 × 가로)<input type="text" value="100 × 100 cm" style="height: 44px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 12px; font: inherit; font-size: 15px; color: #0f1115"></label>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4b5563">작품 설명<textarea style="height: 108px; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 15px; line-height: 1.6; color: #0f1115; resize: none">얕은 물 위에 뜬 빛을 오래 들여다보면 노랑이 아니라 여러 겹의 흰색이 보인다. 그 겹을 하나씩 떼어 다시 붙였다.</textarea></label>
+<p style="margin: 0; font-size: 13px; line-height: 1.65; color: #6b7280">저장하면 홈페이지에도 같이 바뀌고, 이 화면은 보던 쪽 그대로예요.</p>
+</div>
+<div style="height: 72px; padding: 0 22px; border-top: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: flex-end; gap: 8px"><button style="height: 44px; padding: 0 16px; border: 0; background: transparent; font: inherit; color: #4b5563">닫기</button><button style="height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #111827; color: #ffffff; font: inherit; font-weight: 500">저장</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":560,"height":760}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

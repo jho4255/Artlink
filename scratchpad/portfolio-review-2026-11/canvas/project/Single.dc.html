@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>캡션을 작품에 붙인다</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1840px; height: 800px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px">
+<section style="display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 14px"><span style="font-size: 17px; font-weight: 700; background: #8b8d90; color: #111111; padding: 5px 14px">지금</span></div>
+<div style="display: flex; gap: 24px"><img src="/_blob/154612eeecb11fa6d37518d21d39ef30" alt="지금 — 가로 작품과 캡션이 멀다" style="width: 408px; height: 577px; display: block"><img src="/_blob/02c8f2a64df17823742741b10318d178" alt="지금 — 정사각 작품과 캡션이 멀다" style="width: 408px; height: 577px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.65">캡션을 지면 바닥에 고정하고 작품은 그 위 빈 칸 가운데에 둔다. 가로 작품일수록 캡션이 남의 것처럼 떨어진다. 작품 정보가 있는 한 점 쪽 99쪽 중 82쪽이 13mm 넘게 떨어져 있다.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 14px"><span style="font-size: 17px; font-weight: 700; background: #17181a; color: #ffffff; padding: 5px 14px">개선</span></div>
+<div style="display: flex; gap: 24px"><img src="/_blob/2ef29ed05322835f0161aaf647aa652f" alt="개선 — 작품 바로 아래 캡션과 설명" style="width: 408px; height: 577px; display: block"><img src="/_blob/bb8d1d8c3f269b618ea0265eff82760b" alt="개선 — 정사각 작품 바로 아래 캡션과 설명" style="width: 408px; height: 577px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.65">작품과 캡션이 한 덩어리로 지면 가운데(조금 위)에 앉는다. 캡션은 작품의 왼쪽 끝에 맞추고, 설명이 있으면 그 오른쪽에 읽는 크기로 온다.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>가로 용지</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1400px; height: 1120px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: flex; flex-direction: column; gap: 24px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 700">작품 + 설명</h2>
+<span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #8b8d90; color: #111111; padding: 4px 12px">지금</span>
+<img src="/_blob/2f176f1acc360ba82bae4c5ac8ad8905" alt="지금 가로 용지의 작품+설명 — 그림이 작다" style="width: 620px; height: 438px; display: block">
+<span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #17181a; color: #ffffff; padding: 4px 12px">개선</span>
+<img src="/_blob/59d6e93d069a4195c6eb822c280d45e6" alt="개선 가로 용지의 작품+설명 — 그림 옆에 글" style="width: 620px; height: 438px; display: block">
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 22px; font-weight: 700">작가노트</h2>
+<span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #8b8d90; color: #111111; padding: 4px 12px">지금</span>
+<img src="/_blob/5f314858b794f4696c275d8f8b567fe3" alt="지금 가로 용지의 작가노트 — 왼쪽 절반만" style="width: 620px; height: 438px; display: block">
+<span style="align-self: flex-start; font-size: 16px; font-weight: 700; background: #17181a; color: #ffffff; padding: 4px 12px">개선</span>
+<img src="/_blob/235094283ff7960da216668a56e58d53" alt="개선 가로 용지의 작가노트 — 두 단" style="width: 620px; height: 438px; display: block">
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1400,"height":1120}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

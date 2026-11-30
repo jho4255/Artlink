@@ -17,8 +17,11 @@ import { join } from 'node:path';
 
 const OUT = '/home/jho4255/ArtLink/scratchpad/pf/out-dl';
 mkdirSync(OUT, { recursive: true });
-const API = 'http://localhost:4000/api';
-const APP = 'http://localhost:5173';
+// 데모 DB 서버 — 4000 이 실서버 복제본을 보고 있으면 API=http://localhost:4001/api APP=http://localhost:5183 로 부를 것
+const API = process.env.API || 'http://localhost:4000/api';
+const APP = process.env.APP || 'http://localhost:5173';
+/** 누구의 책으로 — 기본은 데모 Artist 1. 가상 작가 윤서진은 intro-sample@artlink.test */
+const EMAIL = process.env.EMAIL || 'artist1@artlink.com';
 
 const ALL_CONFIGS = [
   // 김현수 작가(실서버 610)와 같은 설정 — 제목만 · 작품 목록 · 고딕 · 꽉 채우기
@@ -26,18 +29,39 @@ const ALL_CONFIGS = [
   { name: 'myeongjo-grid-price', design: { font: 'myeongjo', worksCaption: 'below', worksIndex: true, auto: false, worksLayout: 'grid', page: 'a4-portrait', coverLayout: 'bandTop', showPrice: true } },
   { name: 'landscape-label', design: { font: 'noto', worksLayout: 'label', desc: 'full', auto: false, page: 'a4-landscape', coverLayout: 'grid2x2', worksIndex: true } },
   { name: 'wide-duo', design: { font: 'gowun', worksLayout: 'duo', auto: false, page: 'wide', coverLayout: 'stacked', worksCaption: 'side' } },
+  { name: 'feature', design: { font: 'plex', worksLayout: 'feature', auto: false, page: 'a4-portrait', coverLayout: 'mosaic' } },
+  // 디자인 여섯(2026-11-30 — 속지까지 다르다). `dir` 이면 앱의 applyDirection 으로 값을 만든다
+  { name: 'd-gallery', dir: 'gallery', design: { page: 'a4-portrait' } },
+  { name: 'd-minimal', dir: 'minimal', design: { page: 'a4-portrait' } },
+  { name: 'd-editorial', dir: 'editorial', design: { page: 'a4-portrait' } },
+  { name: 'd-artwork', dir: 'artwork', design: { page: 'a4-portrait' } },
+  { name: 'd-dark', dir: 'dark', design: { page: 'a4-portrait' } },
+  { name: 'd-collection', dir: 'collection', design: { page: 'a4-portrait' } },
+  { name: 'd-editorial-l', dir: 'editorial', design: { page: 'a4-landscape' } },
+  { name: 'd-dark-w', dir: 'dark', design: { page: 'wide' } },
 ];
 // ONLY=kim 처럼 이름으로 고른다
 const CONFIGS = process.env.ONLY ? ALL_CONFIGS.filter((c) => process.env.ONLY.split(',').includes(c.name)) : ALL_CONFIGS;
 const SCALE = { 'a4-portrait': ((210 / 25.4) * 240) / 1000, 'a4-landscape': ((297 / 25.4) * 240) / 1414, wide: Math.min(2.4, ((297 / 25.4) * 240) / 1600) };
 
-const login = await (await fetch(`${API}/auth/dev-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'artist1@artlink.com' }) })).json();
+const login = await (await fetch(`${API}/auth/dev-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL }) })).json();
 const H = { 'content-type': 'application/json', authorization: `Bearer ${login.token}` };
 const original = (await (await fetch(`${API}/portfolio`, { headers: H })).json()).designConfig ?? null;
 const putDesign = (designConfig) => fetch(`${API}/portfolio/design`, { method: 'PUT', headers: H, body: JSON.stringify({ designConfig }) });
 
 const b = await pw.chromium.launch();
 const summary = [];
+// 디자인 카드를 누른 것과 같은 값
+{
+  const p = await b.newPage();
+  await p.addInitScript(() => { navigator.sendBeacon = () => true; });
+  await p.goto(`${APP}/terms`, { waitUntil: 'domcontentloaded' });
+  for (const c of CONFIGS) if (c.dir) c.design = await p.evaluate(async ([dir, page]) => {
+    const [f, d, m] = await Promise.all([import('/src/lib/portfolioFormats.ts'), import('/src/lib/portfolioDirection.ts'), import('/src/lib/portfolioMaker.ts')]);
+    return { ...m.applyDirection(f.normalizePdfDesign(null), d.directionByKey(dir)), page };
+  }, [c.dir, c.design.page]);
+  await p.close();
+}
 try {
   for (const c of CONFIGS) {
     const keep = original && typeof original === 'object' ? Object.fromEntries(Object.entries(original).filter(([k]) => ['heroImageId', 'webTheme'].includes(k))) : {};
@@ -76,7 +100,7 @@ try {
         if (!host) { host = document.createElement('div'); host.id = '__ref'; document.body.appendChild(host); }
         host.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;z-index:2147483647;background:#fff;overflow:hidden`;
         // 미리보기는 썸네일로 싣는다 — 내려받기는 원본이다
-        host.innerHTML = html.replace(/src="([^"]+)" data-full="([^"]+)"/g, (_m, _t, full) => `src="${full}"`);
+        host.innerHTML = html.replace(/src="([^"]+)" data-full="([^"]+)"(?: srcset="[^"]*" sizes="[^"]*")?/g, (_m, _t, full) => `src="${full}"`);
         await Promise.all([...host.querySelectorAll('img')].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))));
         await document.fonts.ready;
       }, { html: pages[i], ...dims });

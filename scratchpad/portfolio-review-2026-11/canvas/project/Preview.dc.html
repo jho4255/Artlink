@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>미리보기와 PDF</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1840px; height: 800px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 28px; font-weight: 700">화면에서 본 것과 저장한 것이 다르다</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #45484c">같은 쪽을 화면 미리보기와 저장한 PDF로 나란히 놓았어요. 왼쪽이 화면, 오른쪽이 실제 파일 — 화면을 파일과 똑같이 맞춥니다.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 12px"><img src="/_blob/26354f281cc6a9f846fd0b9873443e9c" alt="화면 미리보기의 표지 — 이름이 가운데" style="width: 272px; height: 385px; display: block"><img src="/_blob/3c625536a623f8cf27284d1dcf7f1e93" alt="저장한 PDF의 표지 — 이름이 왼쪽" style="width: 272px; height: 385px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.6"><strong>표지</strong> 이름이 화면에선 가운데, PDF는 왼쪽. 이름 위 짧은 선만 왼쪽에 남아 어긋나 보인다.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 12px"><img src="/_blob/7db258848dc415d4513361e094707633" alt="화면 미리보기의 작가노트 — 제목이 가운데" style="width: 272px; height: 385px; display: block"><img src="/_blob/d4aa3d1504090284a66b2c7f81d4eda3" alt="저장한 PDF의 작가노트 — 제목이 왼쪽" style="width: 272px; height: 385px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.6"><strong>작가노트</strong> 제목만 가운데로 뜬다. 약력·목록·연락처 쪽도 같다.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 12px"><img src="/_blob/1528d56e9e7eed22d2d31d9ffa2c115f" alt="화면 미리보기의 작품 쪽 — 작품이 작다" style="width: 272px; height: 385px; display: block"><img src="/_blob/9838aef146b1c17e726708746e13cfae" alt="저장한 PDF의 작품 쪽 — 작품이 크다" style="width: 272px; height: 385px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.6"><strong>작품 쪽</strong> 화면은 800px 작은 그림을 키우지 않아 작품이 작고 빈 곳이 많다. PDF는 지면을 채운다.</p>
+</div>
+</div>
+<div style="background: #ffffff; padding: 26px 30px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; font-size: 18px; line-height: 1.65">
+<div><strong>왜</strong> — 쪽을 누르면 커지게 하려고 '버튼' 안에 그리는데, 버튼은 글을 가운데로 맞춘다. 디자인 카드와 표지·배치 고르기 그림도 버튼이라 모두 같은 문제다.</div>
+<div><strong>고치면</strong> — 화면 = 파일. 작가는 지금보다 큰 작품을 미리 보게 된다. 이 둘이 이번 리뷰에서 가장 먼저 고칠 것이다.</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

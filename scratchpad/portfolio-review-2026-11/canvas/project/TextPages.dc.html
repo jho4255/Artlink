@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>글 쪽과 약력</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1840px; height: 800px; box-sizing: border-box; padding: 44px; background: #e8e8e6; color: #17181a; font-family: 'Noto Sans KR', system-ui, sans-serif; word-break: keep-all; display: grid; grid-template-columns: 1018px minmax(0, 1fr); gap: 56px">
+<section style="display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 14px"><span style="font-size: 17px; font-weight: 700; background: #8b8d90; color: #111111; padding: 5px 14px">지금</span><span style="font-size: 18px">세 쪽</span></div>
+<div style="display: flex; gap: 20px"><img src="/_blob/d4aa3d1504090284a66b2c7f81d4eda3" alt="지금 작가노트" style="width: 326px; height: 461px; display: block"><img src="/_blob/5cd442d676cb7f4546a915a77543a637" alt="지금 약력" style="width: 326px; height: 461px; display: block"><img src="/_blob/44048bb4c1f4b9e7dbf0bbc18f2eabf0" alt="지금 연락처" style="width: 326px; height: 461px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.7">글 8.9pt · 약력 7.7pt. 글 칸은 지면의 3분의 2만 쓰고 쪽마다 시작 자리가 다르다(연락처는 지면 왼쪽에서 5cm 들어가 있다). 긴 작가노트는 문장 중간에서 끊고 아래를 비운 채 다음 쪽으로 간다.</p>
+<p style="margin: 0; font-size: 18px; line-height: 1.7">마지막 장은 이름·연락처 네 줄과 QR뿐이라, 책이 힘없이 끝난다.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 14px"><span style="font-size: 17px; font-weight: 700; background: #17181a; color: #ffffff; padding: 5px 14px">개선</span><span style="font-size: 18px">두 쪽</span></div>
+<div style="display: flex; gap: 20px"><img src="/_blob/04d95f5efe1e79441b6745fb228bd9ad" alt="개선 작가노트 — 이름 칸과 글 칸" style="width: 326px; height: 461px; display: block"><img src="/_blob/061ed99a5876231aaa38f833a215b86e" alt="개선 약력 — 연도 세로줄과 아래 연락처" style="width: 326px; height: 461px; display: block"></div>
+<p style="margin: 0; font-size: 18px; line-height: 1.65">글 10.4pt · 약력 9.5pt. [이름 칸 | 글 칸] 한 격자에 전부 앉고, 긴 글은 쪽 끝까지 채운 뒤 문장 끝에서 넘긴다. 프로필 사진은 자르지 않고 작가노트에 한 번만.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

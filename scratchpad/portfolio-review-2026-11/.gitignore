@@ -1,0 +1,6 @@
+# 실제 작가 사진이 든 렌더 · 스크린샷은 커밋하지 않는다
+out*/
+real/
+assets/
+png/
+jobs*.mjs

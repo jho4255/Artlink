@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>개선 PC 첫 화면</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #ffffff; color: #0f1115; font-family: 'Noto Sans KR', system-ui, sans-serif; font-size: 14px; word-break: keep-all">
+<div style="position: absolute; left: 0; top: 0; right: 0; height: 80px; border-bottom: 1px solid #eceef0; display: flex; align-items: center; padding: 0 48px; box-sizing: border-box">
+<span style="font-size: 33px; font-weight: 700; letter-spacing: -0.02em">Art<span style="color: #c4302b">Link</span></span>
+<div style="position: absolute; left: 457px; display: flex; gap: 42px; font-size: 15px; color: #4b5563"><span>홈</span><span>작가</span><span>갤러리</span><span>전시</span><span>모집공고</span><span>커뮤니티</span><span>ArtStory</span></div>
+<span style="position: absolute; right: 24px; font-size: 13px; color: #6b7280">윤서진 (작가)</span>
+</div>
+<div style="position: absolute; right: 0; top: 81px; bottom: 0; width: 224px; border-left: 1px solid #eceef0; padding: 36px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #4b5563">
+<span style="padding: 0 12px 10px; font-size: 11px; letter-spacing: 0.12em; color: #6b7280">MY PAGE</span>
+<span style="padding: 10px 12px">프로필</span><span style="padding: 10px 12px">홈페이지</span><span style="padding: 10px 12px; background: #f3f4f6; border-radius: 8px; color: #0f1115; font-weight: 600">포트폴리오 <span style="font-size: 11px; font-weight: 400; color: #6b7280">PDF 만들기</span></span><span style="padding: 10px 12px">찜 목록</span><span style="padding: 10px 12px">내 전시</span><span style="padding: 10px 12px; font-weight: 700; color: #0f1115">Art<span style="color: #c4302b">Look</span></span>
+</div>
+
+<div style="position: absolute; left: 48px; top: 100px; width: 1120px; height: 48px; display: flex; align-items: center; gap: 22px">
+<h1 style="margin: 0; font-size: 23px; font-weight: 700; letter-spacing: -0.02em">Port<span style="color: #c4302b">Folio</span></h1>
+<div style="display: flex; align-items: center; gap: 10px"><span style="font-weight: 600">용지</span>
+<div style="display: flex; gap: 2px; padding: 2px; background: #f3f4f6; border-radius: 8px">
+<button style="height: 40px; padding: 0 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #ffffff; font: inherit; font-weight: 600; color: #0f1115">세로 A4</button>
+<button style="height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font: inherit; color: #4b5563">가로 A4</button>
+<button style="height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font: inherit; color: #4b5563">와이드 16:9</button>
+</div></div>
+<span style="font-weight: 600; white-space: nowrap">작품 12점 · 11쪽</span>
+<button style="margin-left: auto; height: 40px; padding: 0 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 500; color: #0f1115; white-space: nowrap">+ 작품·글 추가·수정</button>
+</div>
+
+<div style="position: absolute; left: 48px; top: 158px; width: 1120px; height: 122px; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; gap: 14px; box-sizing: border-box">
+<span style="font-weight: 600; white-space: nowrap">디자인</span>
+<div style="flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ designs }}" as="d" hint-placeholder-count="6">
+<button style="display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 10px; border: {{ d.border }}; background: {{ d.bg }}; font: inherit; text-align: left; color: #0f1115">
+<span style="display: flex; gap: 6px"><img src="{{ d.a }}" alt="" style="width: 43px; height: 61px; display: block; outline: 1px solid rgba(0,0,0,0.12)"><img src="{{ d.b }}" alt="" style="width: 43px; height: 61px; display: block; outline: 1px solid rgba(0,0,0,0.12)"></span>
+<span style="font-weight: 600; font-size: 14px">{{ d.name }}</span>
+</button>
+</sc-for>
+</div>
+</div>
+
+<div style="position: absolute; left: 48px; top: 296px; width: 84px; height: 535px; overflow: hidden; padding: 3px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ pages }}" as="p" hint-placeholder-count="6">
+<button style="width: 84px; padding: 0; border: 0; background: transparent; font: inherit; display: flex; gap: 8px; align-items: flex-start"><span style="width: 18px; font-size: 12px; text-align: right; color: {{ p.color }}; font-weight: {{ p.weight }}">{{ p.n }}</span><img src="{{ p.src }}" alt="{{ p.alt }}" style="width: 56px; height: 79px; display: block; outline: {{ p.ring }}"></button>
+</sc-for>
+</div>
+
+<div style="position: absolute; left: 144px; top: 296px; width: 640px; height: 535px; background: #f3f4f6; overflow: hidden">
+<div style="position: absolute; left: 77px; top: 4px; width: 487px; height: 40px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: #6b7280"><span>01</span><span>표지</span><button style="margin-left: auto; height: 40px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; color: #1f2937">표지 고치기</button></div>
+<img src="/_blob/e0aafcbc5b5e722ffe77f7ec7750ca8d" alt="표지 미리보기" style="position: absolute; left: 77px; top: 46px; width: 487px; height: 689px; display: block; outline: 1px solid rgba(0,0,0,0.1)">
+</div>
+
+<div style="position: absolute; left: 808px; top: 296px; width: 360px; height: 519px; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-sizing: border-box; background: #ffffff">
+<div style="height: 48px; display: flex; align-items: center; gap: 22px; padding: 0 16px; border-bottom: 1px solid #e5e7eb; color: #6b7280"><span style="color: #0f1115; font-weight: 600; border-bottom: 2px solid #0f1115; line-height: 46px">표지</span><span>작품</span><span>약력</span><span>색·글꼴</span><span>이름·연락처</span></div>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-weight: 600">표지 모양</span>
+<span style="font-size: 12px; font-weight: 500; color: #6b7280">대표작 1점</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px"><div style="position: relative; height: 130px; background: #ffffff; border: 1px solid #e5e7eb"><img src="/_blob/27a1f5c95582b25a5812812e52b51c79" alt="" style="position: absolute; left: 8px; top: 18px; width: 74px; height: 59px"><span style="position: absolute; left: 8px; bottom: 12px; font-family: 'Nanum Myeongjo', serif; font-size: 13px">윤서진</span></div><span style="font-size: 12px; text-align: center; color: #4b5563">사진 위·이름 아래</span></div>
+<div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px"><div style="position: relative; height: 130px; background: #ffffff; border: 1px solid #e5e7eb"><span style="position: absolute; left: 0; right: 0; top: 14px; text-align: center; font-family: 'Nanum Myeongjo', serif; font-size: 13px">윤서진</span><img src="/_blob/27a1f5c95582b25a5812812e52b51c79" alt="" style="position: absolute; left: 8px; bottom: 12px; width: 74px; height: 59px"></div><span style="font-size: 12px; text-align: center; color: #4b5563">이름 위·사진 아래</span></div>
+<div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px"><div style="position: relative; height: 130px; background: #ffffff; border: 1px solid #e5e7eb"><span style="position: absolute; left: 0; right: 0; top: 10px; text-align: center; font-family: 'Nanum Myeongjo', serif; font-size: 12px">윤서진</span><span style="position: absolute; left: 10px; right: 10px; top: 34px; bottom: 16px; border: 1px solid #d1d5db"></span><img src="/_blob/27a1f5c95582b25a5812812e52b51c79" alt="" style="position: absolute; left: 16px; top: 49px; width: 58px; height: 47px"></div><span style="font-size: 12px; text-align: center; color: #4b5563">가운데 액자</span></div>
+<div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px"><div style="position: relative; height: 130px; background: #f3f3f2; border: 1px solid #e5e7eb"><img src="/_blob/27a1f5c95582b25a5812812e52b51c79" alt="" style="position: absolute; left: 6px; top: 20px; width: 78px; height: 63px"><span style="position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-family: 'Nanum Myeongjo', serif; font-size: 12px">윤서진</span></div><span style="font-size: 12px; text-align: center; color: #4b5563">사진 크게</span></div>
+<div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px"><div style="position: relative; height: 130px; background: #ffffff; border: 1px solid #e5e7eb"><img src="/_blob/27a1f5c95582b25a5812812e52b51c79" alt="" style="position: absolute; left: 12px; top: 22px; width: 66px; height: 53px"><span style="position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-family: 'Nanum Myeongjo', serif; font-size: 12px">윤서진</span></div><span style="font-size: 12px; text-align: center; color: #4b5563">정사각 사진</span></div>
+<div style="border: 1px solid #0f1115; box-shadow: inset 0 0 0 1px #0f1115; border-radius: 8px; padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px; background: #f9fafb"><div style="position: relative; height: 130px; background: #ffffff; border: 1px solid #e5e7eb"><span style="position: absolute; left: 8px; top: 8px; font-family: 'Nanum Myeongjo', serif; font-size: 17px">윤서진</span><img src="/_blob/68a285f65581be94a07e5ac162b33e2f" alt="" style="position: absolute; right: 7px; bottom: 9px; width: 64px; height: 80px"></div><span style="font-size: 12px; text-align: center; font-weight: 600">사진 오른쪽</span></div>
+</div>
+</div>
+</div>
+
+<div style="position: absolute; left: 0; bottom: 0; width: 1216px; height: 69px; border-top: 1px solid #e5e7eb; background: #ffffff; box-sizing: border-box; padding: 0 48px; display: flex; align-items: center; gap: 8px">
+<button style="height: 44px; padding: 0 16px; border: 1px solid #0f1115; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 500; color: #0f1115">꾸미기</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #ffffff; font: inherit; font-weight: 500; color: #0f1115">작품 고르기 <span style="font-weight: 400; color: #6b7280">12/12</span></button>
+<span style="margin: 0 auto; font-size: 12px; color: #6b7280">고른 디자인은 바로 저장됩니다</span>
+<button style="height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #111827; color: #ffffff; font: inherit; font-weight: 500">PDF 저장</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+const on = { border: '2px solid #0f1115', bg: '#f9fafb' }, off = { border: '1px solid #e5e7eb', bg: '#ffffff' };
+const designs = [
+{ name: '갤러리 도록', a: '/_blob/5617e6cc046b5291df50f5d3ded5c856', b: '/_blob/def3f8829515b209867188798c571d23', ...off },
+{ name: '에디토리얼', a: '/_blob/60c10d83a27fb46edb6c74a079ed77d2', b: '/_blob/38d058f96ca01d92b98c730f69760077', ...off },
+{ name: '미니멀', a: '/_blob/e7c17fabdf544d99e43a98570f2f3d4a', b: '/_blob/54373c7382e1254ee0cee9905974d214', ...off },
+{ name: '작품 우선', a: '/_blob/ea76182ce5f6a7078e535712f1ce12c1', b: '/_blob/a8aa4d2b37561be64b8c398481b47f50', ...off },
+{ name: '다크 룩북', a: '/_blob/adbcce9a6b989d0183c3d855e6bf85ad', b: '/_blob/434bf5db4a460d317d79a260f60dff2f', ...off },
+{ name: '모아보기', a: '/_blob/90c3c310417ce9a06beb3e9c95742e51', b: '/_blob/efa7111799a830713c8d0a07a18bfd1c', ...off },
+];
+Object.assign(designs[1], on);
+const src = ['60c10d83a27fb46edb6c74a079ed77d2', '545052ca00dbd5db3748a031ecd07440', '82c49cfbdbe2d92541e2ea51276c4e82', '25568d15beab1d7a5c5fd8f3a390c8dd', '35c1f5eac04843b5e533789a1ccc8e53', 'fe623c6dd24daea1835402c0264a070c', 'd1f4d595d73c8342bdebe93c7bcd2fbe'];
+const pages = src.map((id, i) => ({ n: String(i + 1), src: '/_blob/' + id, alt: (i + 1) + '쪽', ring: i === 0 ? '2px solid #0f1115' : '1px solid rgba(0,0,0,0.14)', color: i === 0 ? '#0f1115' : '#6b7280', weight: i === 0 ? 700 : 400 }));
+return { designs, pages };
+}
+}
+</script>
+</body>
+</html>
