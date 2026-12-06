@@ -40,7 +40,8 @@ Thumbs.db
 *.log
 npm-debug.log*
 backend/logs/
-.claude/
+.claude/*
+!.claude/rules/
 frontend/tsconfig.tsbuildinfo
 *.tsbuildinfo
 
