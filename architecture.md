@@ -137,7 +137,7 @@ ArtLink/
 | admin | /api/admin | (ADMIN 전용) 사용자 검색·역할변경 + 운영 조회: 공모 지원현황/작가 지원이력/갤러리 게시물 |
 | kanban | /api/kanban | (ADMIN 전용) 할 일 보드 — 회의 내용·할 일 정리. 보드/항목/댓글 CRUD, 순서 재배치 |
 | chat | /api/chats | ArtTalk — 갠톡(1:1)/단톡(공모방). 방 참여 여부로만 권한 판정. 첨부(사진/영상/파일, 우리 저장소만). `GET /:id` 는 **최근 150개**만 주고 `?after=<id>`(폴링, 새 것만)·`?before=<id>`(더 보기)·`?limit=` 지원 — 8초 폴링이 방 전체를 다시 받지 않게(2026-09-04) |
-| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). ⚠️ `/categories` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
+| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. `POST :id/view`=조회수 +1(글 화면을 열 때마다 · 비회원 포함 · 글쓴이 본인 제외 — 상세 GET 은 안 센다, 2026-12-06). **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). ⚠️ `/categories` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
 | follow | /api/follow | 이웃(단방향 팔로우). 추가 시 상대에게 알림(멱등). 상태 `GET /:userId`(following/팔로워수) |
 | stories | /api/stories | ArtStory 소식. `GET /public`(비회원 가능 — `?rail=1` 한 사람당 하나 · `?cursor=`) · `GET /feed?scope=neighbors` · `/user/:id` · 좋아요(알림 `STORY_LIKE` 한 줄)·댓글 · `PATCH /:id/visibility`(주인) · `POST /:id/report` · `PATCH /:id/hidden`(관리자) · `GET /reports`(관리자) · `GET·POST·DELETE /mutes[/:userId]` · 하루 10개. 공개범위 글마다. **하이라이트**: `POST /highlights` · `GET /highlights/:userId`(목록, `coverImage` 포함) · `GET /highlights/:id/stories`(뷰어) · `PATCH·DELETE /highlights/:id` · `POST·DELETE /highlights/:id/stories/:storyId` |
 | mentions | /api/mentions | @멘션 자동완성 — **부를 수 있는 사람만**(ArtLink=운영 + 서로 이웃). ⚠️ 전체 회원 검색이 아니다. 저장 검증과 **같은 함수**(`lib/mention.ts` `mentionTargets`)를 쓴다 |
@@ -2145,7 +2145,7 @@ operatorUserIds(ex)                알림 발송 대상 전부
 ## 전수 버그 감사 P2 3차 수정 (2026-09-19)
 - 백엔드: 초대 수락의 정원 검사+생성을 Serializable 트랜잭션으로(`apply` 와 동일) · 리뷰 `imageUrl`·전시 `posterImage/additionalImages` `safeFileUrl` ·
   `POST /chats/direct` 서버 관문(상대가 작가·갤러리가 아니면 기존 방 또는 서로 이웃일 때만; Admin 예외) · `logger` 비동기 append + 60초 회전 검사 ·
-  커뮤니티 조회수 `lib/viewCount.ts shouldCountView`(같은 사람 30분 창 — 좋아요·댓글 refetch 로 +1 되던 것; 테스트 env 는 통과).
+  커뮤니티 조회수 — ~~`shouldCountView` 같은 사람 30분 창~~ → 2026-12-06 부터 **`POST /community/:id/view` 를 글 화면이 열 때 한 번**(비회원·같은 사람 다시 열기도 센다, 글쓴이 본인만 뺀다). 상세 GET 은 세지 않는다(좋아요·댓글 refetch 로 +1 되던 것).
 - 프론트: `/exhibitions/:id/operation`(클래식) → `/operation/new` 리다이렉트(`OperationClassicPage` 라우트 제거) · [내 정보·포트폴리오 불러오기]가
   `award` 포함·기존 입력 보존 · 빈 작품 칸만 있으면 "출품작을 등록해주세요" · 일괄 상태 변경 pending/이중 클릭 방지 · 추가 질문 maxSelect>선택지 경고 ·
   `Thumb` 빈 src 방어(홈 `src=""` 경고) · 라이트박스 alt · 하이라이트 뷰어 `pointercancel` · `ProtectedRoute` 가 가려던 곳 기억 ·

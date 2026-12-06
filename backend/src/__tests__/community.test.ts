@@ -100,14 +100,32 @@ describe('사진 첨부·조회수', () => {
     expect(row.imageCount).toBe(2);
   });
 
-  it('★ 조회수는 남이 볼 때만 오른다 (작성자 본인 조회는 안 센다)', async () => {
+  it('★ 조회수는 글 화면을 열 때마다(POST /:id/view) 오른다 — 비회원도 · 같은 사람이 다시 열어도 · 글쓴이 본인은 안 센다(2026-12-06)', async () => {
     const { body: { id } } = await createPost(a1);
-    // 작성자 본인 조회 → 그대로 0
-    expect((await request.get(`/api/community/${id}`).set('Authorization', `Bearer ${a1}`)).body.viewCount).toBe(0);
-    // 남이 두 번 조회 → 2
-    await request.get(`/api/community/${id}`).set('Authorization', `Bearer ${a2}`);
-    const r = await request.get(`/api/community/${id}`);   // 비로그인도 카운트
-    expect(r.body.viewCount).toBe(2);
+    const views = async () => (await request.get(`/api/community/${id}`)).body.viewCount;
+    // 글쓴이 본인 → 그대로 0
+    const own = await request.post(`/api/community/${id}/view`).set('Authorization', `Bearer ${a1}`);
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({ viewCount: 0, counted: false });
+    // 같은 회원이 두 번 → 2 · 비회원 두 번 → 4
+    await request.post(`/api/community/${id}/view`).set('Authorization', `Bearer ${a2}`);
+    expect((await request.post(`/api/community/${id}/view`).set('Authorization', `Bearer ${a2}`)).body).toEqual({ viewCount: 2, counted: true });
+    await request.post(`/api/community/${id}/view`);
+    expect((await request.post(`/api/community/${id}/view`)).body.viewCount).toBe(4);
+    expect(await views()).toBe(4);
+  });
+
+  it('★ 상세 GET 은 조회수를 세지 않는다 — 좋아요·댓글이 상세를 다시 받아도 그대로', async () => {
+    const { body: { id } } = await createPost(a1);
+    for (let k = 0; k < 3; k++) await request.get(`/api/community/${id}`).set('Authorization', `Bearer ${a2}`);
+    await request.post(`/api/community/${id}/like`).set('Authorization', `Bearer ${a2}`);
+    await request.get(`/api/community/${id}`);
+    expect((await request.get(`/api/community/${id}`)).body.viewCount).toBe(0);
+  });
+
+  it('없는 글의 조회는 404', async () => {
+    expect((await request.post('/api/community/999999/view')).status).toBe(404);
+    expect((await request.post('/api/community/abc/view')).status).toBe(404);
   });
 });
 

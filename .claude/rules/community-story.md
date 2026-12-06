@@ -269,6 +269,10 @@ paths:
 - **커뮤니티 게시판**(블라인드식 글로벌): `Post`/`PostComment`/`PostLike`. `routes/community.ts`, 화면 `CommunityPage`(목록·글쓰기)·`CommunityPostPage`(상세·댓글·좋아요).
     - ⚠️ 2026-11-13 부터 글쓰기는 블로그형 편집기(규칙 80) — 글 본문은 문서 JSON, 탭이 곧 칼럼, 목록·글 화면도 다시 그렸다.
     - **글마다 실명(닉네임+역할)/익명 선택**(`anonymous`). ⚠️ **익명이면 서버가 신원을 통째로 가려 내려준다**(id·닉네임·아바타·역할 null) — 역추적 방지. 본인에게만 '익명(나)'. 프론트에서 가리지 말고 서버 응답을 믿을 것(`serializeAuthor`).
+    - ⚠️ **조회수는 `POST /community/:id/view` 하나가 센다 — 글 화면(`CommunityPostPage`)이 열릴 때마다 한 번**(2026-12-06 사용자 요청 "비회원도 · 같은 회원의 중복도").
+      비회원·같은 사람이 다시 열기·새로고침 모두 센다. 글쓴이 본인만 뺀다. 그 전엔 상세 GET 이 세면서 같은 사람(비회원은 접속 주소 — Cloudflare 뒤라 여럿이 한 주소로 묶일 수 있었다) 30분에 한 번이었고,
+      목록 캐시(5분) 때문에 다시 열어도 GET 이 안 가 안 셌다. ⚠️ **상세 GET 에 다시 얹지 말 것** — 좋아요·댓글·투표가 상세를 다시 받아 하트 한 번에 +1 이 된다(2026-09-19 에 그래서 30분 창을 뒀었다).
+      화면은 글 번호를 ref 로 기억해 한 화면에 한 번(정리 함수가 없어 개발 모드 두 번 실행에도 한 번). 회귀 backend `community.test.ts` · frontend `communityViewCount.test.ts` · e2e `36`.
     - `likeCount`/`commentCount` 는 비정규화 카운트 — 좋아요·댓글 CUD 시 `$transaction` 으로 함께 증감(랭킹·목록의 근거). 인기글 = 좋아요순.
     - 읽기 공개(`optionalAuth`), 쓰기 로그인, 삭제는 작성자 또는 Admin(모더레이션). cascade 로 글 삭제 시 댓글·좋아요 함께 삭제.
     - 회귀: `backend/__tests__/community.test.ts`(17), `e2e/36-community.spec.ts`(5).

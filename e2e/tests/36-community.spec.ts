@@ -78,24 +78,46 @@ test('★ 사진 첨부해서 글쓰기 → 상세에 사진이 보인다', asyn
   await ctx.close();
 });
 
-test('★ 조회수는 남이 볼 때 오른다', async ({ browser }) => {
+test('★ 조회수는 글 화면을 열 때마다 오른다 — 같은 회원이 다시 열어도 · 비회원도 · 좋아요는 안 센다(2026-12-06)', async ({ browser }) => {
   const api = await pwRequest.newContext();
   const created = await api.post(`${API}/community`, {
     headers: { Authorization: `Bearer ${tokenFor('artist')}` },
     data: { title: `조회수글 ${Date.now()}`, body: '조회수 확인용', anonymous: false },
   });
   const { id } = await created.json();
-  await api.dispose();
+  const views = async () => (await (await api.get(`${API}/community/${id}`)).json()).viewCount as number;
+  const open = async (page: import('@playwright/test').Page, how: () => Promise<unknown>) => {
+    const counted = page.waitForResponse((r) => r.url().endsWith(`/api/community/${id}/view`) && r.request().method() === 'POST');
+    await how();
+    await counted;
+    await expect(page.locator('body')).toContainText('조회수 확인용', { timeout: 15000 });
+  };
 
-  // artist2 가 상세를 연다 → 조회수 1
+  // artist2 가 열고 → 목록으로 갔다가 같은 글을 다시 열고(캐시가 있어도) → 새로고침 = 3
   const { page, ctx } = await openAs(browser, 'artist2');
-  await page.goto(`/community/${id}`);
-  await expect(page.locator('body')).toContainText('조회수 확인용', { timeout: 15000 });
-  const api2 = await pwRequest.newContext();
-  const detail = await (await api2.get(`${API}/community/${id}`)).json();
-  expect(detail.viewCount).toBeGreaterThanOrEqual(1);
-  await api2.dispose();
+  await open(page, () => page.goto(`/community/${id}`));
+  await expect(page.getByText(/조회\s*1/).first()).toBeVisible({ timeout: 10000 });
+  await page.goto('/community');
+  await open(page, () => page.locator(`a[href="/community/${id}"]`).first().click());
+  await open(page, () => page.reload());
+  expect(await views()).toBe(3);
+
+  // 좋아요를 켰다 끄면 상세를 다시 받지만 조회수는 그대로
+  const like = page.getByRole('button', { name: /좋아요/ }).first();
+  await like.click();
+  await page.waitForResponse((r) => r.url().endsWith(`/api/community/${id}`) && r.request().method() === 'GET');
+  await like.click();
+  await page.waitForTimeout(800);
+  expect(await views()).toBe(3);
   await ctx.close();
+
+  // 비회원도 센다
+  const guest = await browser.newContext();
+  const gp = await guest.newPage();
+  await open(gp, () => gp.goto(`/community/${id}`));
+  expect(await views()).toBe(4);
+  await guest.close();
+  await api.dispose();
 });
 
 test('★ 익명 글은 목록·상세에서 작성자가 [익명] 으로 가려진다', async ({ browser }) => {

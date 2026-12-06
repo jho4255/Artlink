@@ -125,6 +125,24 @@ export default function CommunityPostPage() {
     retry: false,
   });
 
+  // 조회수 — 이 화면을 열 때마다 한 번 센다(비회원도 · 같은 사람이 다시 열어도, 글쓴이 본인은 서버가 뺀다 — 2026-12-06 사용자 요청).
+  // ⚠️ 상세 GET 에 얹지 말 것: 좋아요·댓글이 상세를 다시 받아 그때마다 +1 이 되고, 반대로 캐시(5분)가 남아 있으면 다시 열어도 GET 이 안 가 안 센다.
+  // 글이 열린 뒤에 보낸다(없는 글·실패는 안 센다). 표시는 ref 를 보내는 순간 세운다 — 정리 함수가 없어 개발 모드의 두 번 실행에도 한 번만 간다.
+  const viewedId = useRef<string | null>(null);
+  const postReady = !!post;
+  useEffect(() => {
+    if (!id || !postReady || viewedId.current === id) return;
+    viewedId.current = id;
+    api.post(`/community/${id}/view`)
+      .then((r) => {
+        queryClient.setQueryData<PostDetail>(['community', 'post', id], (old) => (old ? { ...old, viewCount: r.data.viewCount } : old));
+        // 목록·인기글의 숫자는 다음에 열 때 다시 받는다(지금 열린 이 화면을 다시 받지는 않는다)
+        queryClient.invalidateQueries({ queryKey: ['community'], refetchType: 'none' });
+        queryClient.invalidateQueries({ queryKey: ['community-popular'], refetchType: 'none' });
+      })
+      .catch(() => {});
+  }, [id, postReady, queryClient]);
+
   const doc = useMemo<PostDoc | null>(() => (post ? post.doc ?? legacyToPostDoc(post.body, post.images) : null), [post]);
 
   const invalidate = () => {

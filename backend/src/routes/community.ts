@@ -23,7 +23,6 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { authorProfiles } from '../lib/authorProfiles';
-import { shouldCountView } from '../lib/viewCount';
 import { authenticate, authorize, optionalAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { validate } from '../middleware/validate';
@@ -604,6 +603,21 @@ router.delete('/drafts/:draftId', authenticate, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ── 조회수 +1 — 글 화면을 열 때마다 한 번(CommunityPostPage) ──
+// 2026-12-06 사용자 요청: 비회원도 · 같은 사람이 다시 열어도 센다(그 전엔 같은 사람(비회원은 접속 주소) 30분에 한 번).
+// 글쓴이 본인은 세지 않는다(자기 글 새로고침으로 부풀지 않게). 응답의 viewCount 로 화면 숫자를 고친다.
+router.post('/:id/view', optionalAuth, async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id as string);
+    if (!Number.isFinite(id)) throw new AppError('글을 찾을 수 없습니다.', 404);
+    const post = await prisma.post.findUnique({ where: { id }, select: { authorId: true, viewCount: true } });
+    if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
+    if (req.user?.id != null && req.user.id === post.authorId) return res.json({ viewCount: post.viewCount, counted: false });
+    const { viewCount } = await prisma.post.update({ where: { id }, data: { viewCount: { increment: 1 } }, select: { viewCount: true } });
+    res.json({ viewCount, counted: true });
+  } catch (e) { next(e); }
+});
+
 // ── 상세 (+ 댓글) ──
 router.get('/:id', optionalAuth, async (req, res, next) => {
   try {
@@ -620,12 +634,10 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       ? !!(await prisma.postLike.findUnique({ where: { postId_userId: { postId: id, userId: viewerId } }, select: { id: true } }))
       : false;
 
-    // 조회수 +1 (작성자 본인 조회는 세지 않는다 — 자기 글 새로고침으로 부풀지 않게)
-    // ⚠️ 같은 사람이 30분 안에 다시 열어도 안 센다 — 좋아요·댓글이 상세를 invalidate 해 하트 껐다 켜면 +2 였다(2026-09-19)
+    // ⚠️ 상세 GET 은 조회수를 세지 않는다 — 세는 건 아래 `POST /:id/view`(화면을 열 때 한 번).
+    //    좋아요·댓글·투표가 이 응답을 다시 받으므로 여기서 세면 하트 한 번에 +1 이 된다(2026-09-19 에 그래서 30분 창을 뒀다가 2026-12-06 에 옮겼다).
     const isAuthor = viewerId != null && viewerId === post.authorId;
-    const viewCount = isAuthor || !shouldCountView(`post:${id}`, viewerId ?? req.ip ?? '') ? post.viewCount : (await prisma.post.update({
-      where: { id }, data: { viewCount: { increment: 1 } }, select: { viewCount: true },
-    })).viewCount;
+    const viewCount = post.viewCount;
 
     // 프로필 카드(글쓴이·댓글 쓴 사람 — **실명인 사람만**) · 이 탭의 다른 글 · 투표
     const named = [
