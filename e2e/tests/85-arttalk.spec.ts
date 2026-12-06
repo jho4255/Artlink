@@ -1,5 +1,5 @@
 import { test, expect, request as pwRequest, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { openAs, tokenFor, userIds, ownedGalleryId, createExhibition, realUploadUrl, openEmptyDirectChat, noNudgeEntry } from '../lib/helpers';
+import { openAs, tokenFor, userIds, ownedGalleryId, createExhibition, realUploadUrl, openEmptyDirectChat, noNudgeEntry, pasteClipboard, solidPng, WORD_CLIPBOARD } from '../lib/helpers';
 
 /**
  * ArtTalk 개편 (2026-11-19) — **눌러서 무슨 일이 나는지**를 본다. 계획 `scratchpad/arttalk-renewal/PLAN.md`.
@@ -415,5 +415,24 @@ test('L 갠톡 시작 길목 — 빈 방은 주소로는 열린다 · 화면에 
   await expect(page.getByTestId('chat-room')).toBeVisible({ timeout: 15000 });
   expect(id).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: /새 대화|새 채팅/ })).toHaveCount(0);
+  await ctx.close();
+});
+
+test('M 붙여넣기(2026-12-06 신고) — Word·한글에서 복사한 글은 글로 · 그림만 복사하면 사진 첨부로', async ({ browser }) => {
+  const ids = userIds();
+  const { page, ctx } = await openAs(browser, 'artist');
+  await openEmptyDirectChat(page, 'artist', ids.artist2);
+  const box = 'textarea[placeholder="메시지를 입력하세요"]';
+  await page.locator(box).waitFor({ timeout: 15000 });
+  let uploads = 0;
+  await page.route('**/api/upload/image', (r) => { uploads += 1; return r.abort(); });   // 실제로 보내지 않는다
+  const png = solidPng(320, 200, [190, 80, 60]);
+  const word = await pasteClipboard(page, box, { ...WORD_CLIPBOARD, png });
+  expect(word.prevented, 'Word 글은 기본 붙여넣기(글)로 둔다 — 막으면 사진 첨부가 된다').toBe(false);
+  await page.waitForTimeout(600);
+  expect(uploads).toBe(0);
+  const img = await pasteClipboard(page, box, { html: '<img src="https://example.com/a.png">', png });
+  expect(img.prevented, '그림만 복사한 것은 사진 첨부로').toBe(true);
+  await expect.poll(() => uploads, { timeout: 10000 }).toBe(1);
   await ctx.close();
 });

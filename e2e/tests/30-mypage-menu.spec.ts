@@ -168,6 +168,31 @@ test.describe('lg↓ Navbar [메뉴] 안', () => {
     expect(order.logout).toBeGreaterThan(order.inquiry);
     await ctx.close();
   });
+
+  test('★ 메뉴가 화면보다 길면 메뉴 안쪽이 내려간다 — 뒤 페이지만 밀리지 않는다(2026-12-06 신고)', async ({ browser }) => {
+    // 메뉴는 sticky 상단바 안에서 펼쳐진다 — 예전엔 밀어도 뒤 페이지만 움직이고 메뉴는 페이지 끝에서야 올라갔다
+    const { page, ctx } = await openAs(browser, 'admin');   // 관리자 메뉴가 가장 길다
+    const H = 640;
+    await page.setViewportSize({ width: 375, height: H });
+    await page.goto('/');
+    await page.getByRole('button', { name: /메뉴 열기/ }).click();
+    const menu = page.locator('[data-mobile-menu]');
+    await expect(menu).toBeVisible();
+    await page.waitForTimeout(500);   // 펼침 애니메이션
+    const [sh, ch] = await menu.evaluate((el) => [el.scrollHeight, el.clientHeight]);
+    expect(sh, '관리자 메뉴가 이 화면보다 길어야 이 시험이 뜻이 있다').toBeGreaterThan(ch);
+    const box = (await menu.boundingBox())!;
+    expect(box.y + box.height, '메뉴 상자는 화면 안에 든다').toBeLessThanOrEqual(H + 1);
+    const logout = page.getByRole('button', { name: '로그아웃' });
+    await expect(logout).not.toBeInViewport();
+    // 밀기 — 헤드리스 크롬은 CDP 터치 제스처를 스크롤로 처리하지 않아 휠로 민다(손가락은 에뮬레이터 앱에서 확인했다)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(logout).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY), '뒤 페이지는 그대로다').toBe(0);
+    await ctx.close();
+  });
 });
 
 test.describe('상단바 ArtTalk — 종 옆 말풍선(2026-11-20 사용자 결정, PC·휴대폰 같다)', () => {

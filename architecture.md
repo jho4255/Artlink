@@ -885,6 +885,8 @@ PC/모바일 × 4계정 Playwright 전수 점검에서 나온 항목 일괄 반�
     ⚠️ **MyPage 안에 같은 사이드바를 또 두지 말 것** — 마이페이지에서만 메뉴가 두 개가 된다.
   - **lg↓ — Navbar 우측 상단 [메뉴] 버튼**: 같은 목록이 'MY PAGE' 구분선 아래로 들어간다(`Navbar.tsx`).
     **버튼을 따로 만들지 않는다** — 우측 상단에 햄버거가 둘이면 구분이 안 된다.
+    ⚠️ 메뉴는 sticky 상단바 안에서 펼쳐진다 — **메뉴 안쪽(`data-mobile-menu`)이 화면 높이(100svh − 상단바 64px) 안에서 따로 스크롤**된다(`overscroll-contain`).
+    2026-12-06 전엔 메뉴가 화면보다 길면(관리자·좁은 폰) 밀어도 뒤 페이지만 움직이고 메뉴는 페이지 끝에서야 올라가 [로그아웃]에 닿을 수 없었다. 회귀 `pasteAndMobileMenu.test.ts` · e2e `30`.
   - **lg↓ 마이페이지 본문의 가로 탭바는 유지**: 375px에 224px 사이드바를 붙이면 본문이 150px밖에 안 남고,
     그 화면 안에서 탭을 바꾸는 데는 가로 탭바가 제일 빠르다.
     가로 오버플로 시 우측 페이드 그라데이션(`pointer-events-none`)으로 스크롤 힌트 — Admin 11탭 모바일 대응.
@@ -3011,6 +3013,7 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
   - `pages/CommunityPage`(목록 — 페이지 번호 `components/shared/Pagination`·`lib/pagination`) · `CommunityPostPage`(글 화면 — 답글 한 단계·지운 자리·?comment=) · `CommunityWritePage`(편집기 lazy) · `components/community/PostListItems`·`TabManager`(탭 정책 + 필진).
 - **빌드**: 편집기 엔진(`@tiptap/core`)이 든 청크는 `tiptap-*.js` 로 이름 붙여 PWA 미리받기에서 뺀다(두 편집기가 나눠 쓰며 `index-*.js` 410KB 로 떨어졌었다). `PostEditor-*.js`·`CropDialog-*.js` 도 뺀다.
 - **확인 데이터**: `backend/scripts/seed-community-demo.ts`(가상 계정 `@community-demo.example.com` · 실제 API 로 올림 · 투표 2·동영상 1·넘겨 보기·답글·지운 자리 · `--clean`) + `scratchpad/community-editor/demo-media.mjs`(ArtLook 렌더 사진) · `demo-video.py`(7초 WebM, Playwright 의 ffmpeg).
+- **붙여넣기(2026-12-06)**: Word·한글·엑셀은 글과 함께 '그 부분을 찍은 그림'(image/png)도 클립보드에 올린다 — 글(text/plain)이 있고 HTML 에도 태그 밖 글자가 있으면 **글로 넣는다**(`lib/pasteKind.ts pastedFiles`, ArtTalk 입력칸도 같은 함수). 그림만 온 것([이미지 복사]·캡처)은 사진으로. 회귀 `pasteAndMobileMenu.test.ts` · e2e `79` I · `85` M.
 - **2차(2026-11-13 로컬 확인 뒤)**: 표지 고르기 없앰(첫 사진) · 넘겨 보기 한 장씩 · [동영상]은 파일(유튜브는 붙여 넣기만) · 인용구/강조 문장 · 투표 · 답글 한 단계(댓글 @멘션 없앰) · 이름 → 프로필 카드 · 목록 페이지 번호. 규칙은 CLAUDE.md 80 의 '2차'.
 - **알림**: 댓글 → 글쓴이 `POST_COMMENT` · 답글 → 받은 사람 `COMMENT_REPLY`(링크 `?comment=`) · 필진 탭 새 글 → 이웃 `POST_NEW` · **글 좋아요 → 글쓴이 `POST_LIKE`(2026-11-14, 글마다 24시간 한 줄로 합침 — `notifyPostLike`, 글마다 advisory lock `LOCK_NS.postLikeNotes`)**.
 - **검증**: backend `postDoc.test.ts` 35 · `community-editor.test.ts` 54 · frontend `postDoc`·`postAutosave`·`communityEditorScreens` 39·`communityRound2` 13 · e2e `79-community-editor` 8(+ `36`·`38`·`39` 새 화면으로) ·

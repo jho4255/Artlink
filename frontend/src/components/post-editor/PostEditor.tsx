@@ -35,6 +35,7 @@ import { backupKey, clearBackup, contentSig, moveBackup, readBackup, writeBackup
 import PostBody from '@/components/post/PostBody';
 import PollDialog from './PollDialog';
 import { roleLabel } from '@/lib/utils';
+import { pastedFiles } from '@/lib/pasteKind';
 
 /**
  * 커뮤니티 글쓰기 (2026-11-13, 블로그형 편집기) — `/community/write`(새 글) · `/community/:id/edit`(고치기).
@@ -362,9 +363,9 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
         return false;
       },
       handlePaste: (view, event) => {
-        const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+        // Word·한글은 글과 함께 '그 부분을 찍은 그림'도 올린다 — 글이 같이 왔으면 글로 넣는다(lib/pasteKind.ts, 2026-12-06)
+        const { images: files, videos } = pastedFiles(event.clipboardData);
         if (files.length) { event.preventDefault(); handleFiles(files, { kind: 'insert' }); return true; }
-        const videos = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('video/'));
         if (videos.length) { event.preventDefault(); handleVideos(videos); return true; }
         const text = event.clipboardData?.getData('text/plain')?.trim() ?? '';
         const html = event.clipboardData?.getData('text/html') ?? '';

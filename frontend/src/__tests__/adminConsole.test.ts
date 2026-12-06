@@ -3,7 +3,7 @@
  * 서버 쪽은 backend `admin-console.test.ts`. 여기서는 표 칸의 말(날짜·시간) · 운영 조회의 단계 묶음·한 줄 사정 ·
  * 화면이 서버와 같은 API·같은 규칙을 부르는지(소스)를 본다.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { agoText, daysWaited, hoursText, seenText, shortDate } from '@/lib/adminFormat';
@@ -41,6 +41,9 @@ const base: OvRow = {
 };
 
 describe('운영 조회 — 단계 묶음 · 한 줄 사정(lib/adminOversight)', () => {
+  // 아래 데이터의 날짜(접수 마감 2026-12-01)에 맞춰 '오늘'을 고정한다 — 그날이 지나면 '모집 중'이 '전시 준비'로 바뀌어(규칙 90) 깨졌다(2026-12-06)
+  beforeAll(() => { vi.useFakeTimers({ now: new Date('2026-11-25T03:00:00Z'), toFake: ['Date'] }); });
+  afterAll(() => { vi.useRealTimers(); });
   it('단계 이름은 갤러리 [내 공모]와 같은 stageOf · 묶음은 다섯 + 승인 대기', () => {
     expect(GROUP_OF[rowStage(base).key]).toBe('recruit');
     expect(rowNote(base)).toBe('검토 대기 2명');

@@ -753,6 +753,34 @@ export async function openEmptyDirectChat(page: Page, fromRole: Role, otherId: n
   return id;
 }
 
+/**
+ * 붙여넣기 흉내(2026-12-06) — 클립보드에 글(text/plain)·HTML·그림 파일을 함께 담아 paste 를 쏜다.
+ * Word·한글은 고른 글과 함께 **그 부분을 찍은 그림**(image/png)도 올린다 — `WORD_CLIPBOARD` + png 가 그 모양이다.
+ * 돌려주는 prevented: 화면이 기본 붙여넣기를 막았는가. 쏜 이벤트로는 textarea 에 글이 들어가지 않으므로 입력칸은 이걸로 본다
+ * (편집기(ProseMirror)는 스스로 붙여 넣으니 본문 글자로 본다).
+ */
+export async function pasteClipboard(page: Page, selector: string, d: { text?: string; html?: string; png?: Buffer }) {
+  return page.evaluate(({ sel, text, html, b64 }) => {
+    const el = document.querySelector(sel) as HTMLElement;
+    el.focus();
+    const dt = new DataTransfer();
+    if (text) dt.setData('text/plain', text);
+    if (html) dt.setData('text/html', html);
+    if (b64) dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented };
+  }, { sel: selector, text: d.text ?? '', html: d.html ?? '', b64: d.png ? d.png.toString('base64') : '' });
+}
+
+/** Word 에서 문단 둘을 복사했을 때의 글·HTML(조건부 주석·<style>·<o:p> 까지 실제 모양대로) */
+export const WORD_CLIPBOARD = {
+  text: '워드에서 복사한 제목\r\n둘째 문단입니다.',
+  html: '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">'
+    + '<style>p.MsoNormal{margin:0}</style><!--[if gte mso 9]><xml><w:WordDocument></w:WordDocument></xml><![endif]--></head><body><!--StartFragment-->'
+    + '<p class=MsoNormal><b>워드에서 복사한 제목</b><o:p></o:p></p><p class=MsoNormal>둘째 문단입니다.<o:p></o:p></p><!--EndFragment--></body></html>',
+};
+
 
 /* ── ArtLook(액자 걸기) — 2026-11-17 편집 화면 개편(규칙 85) ──────────────────────────────────────────────── */
 /**

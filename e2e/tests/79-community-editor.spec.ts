@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { test, expect, request as pwRequest, type Page } from '@playwright/test';
-import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng } from '../lib/helpers';
+import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng, pasteClipboard, WORD_CLIPBOARD } from '../lib/helpers';
 
 /**
  * 커뮤니티 블로그형 글쓰기 (2026-11-13, 규칙 80) — 눌러서 무슨 일이 나는가.
@@ -13,6 +13,7 @@ import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng } from 
  *  F 동영상·투표(2026-11-13 2차): [동영상]은 파일, [투표]는 한 글에 하나 → 올리면 글 화면에서 투표하고 결과를 본다
  *  G 답글: 한 단계로 붙고 알림은 그 댓글로(?comment=) · 답글이 달린 댓글을 지우면 자리만 남는다 · 이름을 누르면 프로필 카드
  *  H 목록 페이지 번호: 20개를 넘으면 2쪽 · 주소 ?page=2 · 뒤로 가기
+ *  I 붙여넣기(2026-12-06 신고): Word·한글에서 복사한 글(글 + 그 부분을 찍은 그림)은 글로 · 그림만 복사하면 사진으로
  * 기본 화면은 휴대폰 크기(playwright.config 375px) — 편집기의 아래 도구 막대 경로를 탄다.
  */
 const API = 'http://localhost:4000/api';
@@ -397,5 +398,37 @@ test.describe('H 목록 페이지 번호', () => {
     for (const id of ids) await c.delete(`${API}/community/${id}`, { headers: A() });
     await c.delete(`${API}/community/categories/${tab.id}`, { headers: A() });
     await c.dispose();
+  });
+});
+
+test.describe('I 붙여넣기', () => {
+  test('★ Word·한글에서 복사한 글은 글로 들어간다(사진이 아니다) · 그림만 복사하면 사진으로', async ({ browser }) => {
+    test.setTimeout(90_000);
+    await dropDrafts('artist2');
+    const { page, ctx } = await openAs(browser, 'artist2');
+    let uploads = 0;
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/upload/post-image')) uploads += 1; });
+    await page.goto('/community/write');
+    await editorBody(page).waitFor({ timeout: 20000 });
+    await editorBody(page).click();
+    const png = solidPng(320, 200, [190, 80, 60]);
+
+    // Word — 클립보드에 글·HTML·그림이 함께 있다. 예전엔 그림을 보고 통째로 사진 한 장으로 넣었다
+    await pasteClipboard(page, '[data-post-editor] .ProseMirror', { ...WORD_CLIPBOARD, png });
+    await expect(editorBody(page)).toContainText('워드에서 복사한 제목');
+    await expect(editorBody(page)).toContainText('둘째 문단입니다.');
+    await expect(editorBody(page).locator('strong, b').first()).toHaveText('워드에서 복사한 제목');
+    await page.waitForTimeout(800);
+    await expect(editorBody(page).locator('img, figure')).toHaveCount(0);
+    expect(uploads, 'Word 글을 사진으로 올리면 안 된다').toBe(0);
+
+    // 브라우저 [이미지 복사] — HTML 이 <img> 하나뿐이고 글이 없다 → 사진으로 올린다
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await pasteClipboard(page, '[data-post-editor] .ProseMirror', { html: '<html><body><!--StartFragment--><img src="https://example.com/a.png"><!--EndFragment--></body></html>', png });
+    await expect.poll(() => uploads, { timeout: 15000 }).toBe(1);
+    await expect(editorBody(page).locator('img').first()).toBeVisible({ timeout: 20000 });
+    await ctx.close();
+    await dropDrafts('artist2');
   });
 });

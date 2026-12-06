@@ -373,7 +373,14 @@ export default function Navbar() {
             exit={{ opacity: 0, height: 0 }}
             className="lg:hidden border-t border-gray-100 bg-white"
           >
-            <div className="px-4 py-2 space-y-1">
+            {/* ⚠️ 메뉴는 sticky 상단바 안에서 펼쳐진다 — 화면보다 길면(관리자·갤러리) 밀어도 뒤 페이지만 움직이고
+                메뉴는 페이지 끝에 가서야 올라갔다(2026-12-06 신고 "스와이프해도 안 내려가다 마지막에 내려간다").
+                그래서 메뉴 안쪽이 화면 높이(상단바 64px 아래) 안에서 따로 스크롤된다 — 끝에 닿아도 뒤 페이지로 넘기지 않는다.
+                svh 를 못 읽는 옛 브라우저는 vh. 상단바(z-50)가 하단 탭바(z-40) 위라 탭바 높이는 빼지 않는다. */}
+            <div
+              data-mobile-menu
+              className="max-h-[calc(100vh-4rem-1px)] supports-[height:100svh]:max-h-[calc(100svh-4rem-1px)] overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] space-y-1"
+            >
               {/* 홈/갤러리/전시/모집공고/커뮤니티는 모바일에서 하단 탭바(BottomTabBar)로 내려갔다.
                   여기(햄버거)에는 마이페이지 탭 + 로그아웃만 둔다. */}
               {/*

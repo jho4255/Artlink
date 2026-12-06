@@ -5,6 +5,7 @@ import { CHAT_COUNT_FROM, CHAT_MAX_LEN } from '@/lib/chatView';
 import { readChatDraft, writeChatDraft } from '@/lib/chatCache';
 import type { AttachmentType } from '@/lib/chatTypes';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { pastedFiles } from '@/lib/pasteKind';
 
 /**
  * 입력 줄 (2026-11-19 개편 — 목업 ②).
@@ -116,8 +117,9 @@ export default function Composer({ chatId, onSend, onFiles, disabled = false }: 
               if (fine && !e.shiftKey) { e.preventDefault(); submit(); }
             }}
             onPaste={(e) => {
-              const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
-              if (files.length) { e.preventDefault(); onFiles(files, 'IMAGE'); }
+              // Word·한글에서 복사한 글은 그림도 같이 온다 — 글이 있으면 글로 둔다(lib/pasteKind.ts, 2026-12-06)
+              const { images } = pastedFiles(e.clipboardData);
+              if (images.length) { e.preventDefault(); onFiles(images, 'IMAGE'); }
             }}
             placeholder="메시지를 입력하세요"
             aria-describedby={text.length >= CHAT_COUNT_FROM ? `chat-count-${chatId}` : undefined}

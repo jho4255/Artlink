@@ -164,6 +164,11 @@ paths:
       `deleteUploadedFile` 은 썸네일 세 폴더(`ALL_THUMB_DIRS`)를 다 지운다.
     - 목록은 `rowSelect` 로 **문서 JSON 을 안 읽는다**(요약은 `excerpt`). 목록·이 탭의 다른 글·필진 띠에 `include` 를 되살리지 말 것.
     - 화면: 목록 `Community` 머리 · 글자 탭(`role=tab`, DESIGN.md — 알약 금지) · 탭 소개 · 필진의 새 글(필진 탭 실명 글 3, 1쪽에서만) · 최신/인기(`role=radio`) · 목록형/카드형 · 이번 주 인기글 · 휴대폰 떠 있는 [글쓰기]. 글 화면 = 경로(커뮤니티 / 탭) · 읽기 진행 막대(본문 기준) · 크게 보기 · 작성자 카드(이웃·홈페이지) · 이 탭의 다른 글. 새 글은 글 화면의 "글을 올렸어요 [공유]" 줄이 알린다(알림을 겹쳐 띄우지 않는다).
+    - **붙여넣기 — 글이 같이 오면 글로**(2026-12-06 사용자 신고 "Word 를 복붙하니 사진으로 들어간다") — Word·한글·엑셀·파워포인트는 고른 부분을 글(HTML·텍스트)과 함께
+      **그 부분을 찍은 그림**(image/png)으로도 클립보드에 올린다. `handlePaste` 가 그림 파일만 보고 사진으로 올려 글이 통째로 사진 한 장이 됐다.
+      판단은 `lib/pasteKind.ts pastedFiles` 하나(ArtTalk 입력칸 `chat/Composer.tsx` 도 같은 함수): text/plain 에 글자가 있고 HTML 이 왔다면 그 HTML 에도 태그 밖 글자가 있으면 → 글.
+      브라우저 [이미지 복사]·캡처는 HTML 이 `<img>` 하나뿐이라 → 사진. 글로 넣을 때 HTML 속 `<img>`(Word 의 file:/// 임시 파일)는 `transformPastedHTML` 이 원래대로 빼고 알린다.
+      ⚠️ 붙여넣기에서 `clipboardData.files` 를 직접 읽지 말 것(`pasteAndMobileMenu.test.ts` 가 막는다) · e2e `79` I · `85` M(`pasteClipboard`·`WORD_CLIPBOARD`, e2e/lib/helpers.ts).
     - **2차(2026-11-13 로컬 확인 뒤 사용자 결정 여덟)**:
       ① **표지 고르기는 없다** — 목록 그림은 늘 **첫 사진**(서버가 정한다, `coverUrl` 칸·[표지로] 단추를 없앴다).
       ② **넘겨 보기는 한 장씩** — 칸 폭 100% + `scroll-snap-stop: always`, 오른쪽 위 '2 / 4'. 틀 비율은 모음에 하나(가장 세로로 긴 사진, [0.8, 1.91] — `lib/postLayout.ts slideFrameRatio`) · **화면 높이의 75% 를 넘지 않는다**(세로 모음이 넓은 화면에서 한 화면을 넘겨 번호·점이 안 보였다). 사진은 자르지 않는다(contain).
