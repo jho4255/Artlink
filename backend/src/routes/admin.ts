@@ -3,7 +3,8 @@ import prisma from '../lib/prisma';
 import { authenticate, authorize } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { galleryApplicationStats } from '../lib/applicationStats';
-import { getSettingBool, setSettingBool, ALLOW_ACCEPTED_REVERT } from '../lib/appSettings';
+import { getSettingBool, setSettingBool, setSetting, ALLOW_ACCEPTED_REVERT, MEMBERS_ONLY_TAB } from '../lib/appSettings';
+import { findColumnTab, membersOnlyState, MEMBERS_ONLY_TAB_NAME } from '../lib/postPreview';
 import { dailyVisitorStats, memberVisitSummary, visitedTodayWhere } from '../lib/visitStats';
 import { dailyExportStats } from '../lib/exportStats';
 import { guestStats } from '../lib/guestActivity';
@@ -568,30 +569,57 @@ router.get('/stats/guests', authenticate, authorize('ADMIN'), async (req, res, n
   } catch (error) { next(error); }
 });
 
+/** 개발자 도구 화면이 읽는 값 — 두 스위치 */
+async function devSettings() {
+  const members = await membersOnlyState();
+  return {
+    allowAcceptedRevert: await getSettingBool(ALLOW_ACCEPTED_REVERT),
+    /** 칼럼 '회원만 읽기'(규칙 95) — 켜면 비회원은 그 탭 글의 앞부분만 */
+    columnMembersOnly: members.on,
+    /** 대상 탭(켜져 있으면 적어 둔 탭 · 꺼져 있으면 켜면 걸릴 '칼럼' 탭 · 없으면 null — 켤 수 없다) */
+    columnTab: members.tab,
+  };
+}
+
 /**
  * 개발자 도구 설정 조회
  * GET /api/admin/dev-settings
  * - allowAcceptedRevert: ON이면 전체 갤러리가 '수락'한 지원을 '거절'로 되돌릴 수 있음
  *   (되돌리면 해당 작가의 운영페이지 제출물/판매기록/정산 데이터가 삭제됨)
+ * - columnMembersOnly · columnTab: 칼럼 '회원만 읽기'(2026-12-07, 규칙 95 — lib/postPreview.ts)
  */
 router.get('/dev-settings', authenticate, authorize('ADMIN'), async (_req, res, next) => {
   try {
-    res.json({ allowAcceptedRevert: await getSettingBool(ALLOW_ACCEPTED_REVERT) });
+    res.json(await devSettings());
   } catch (error) { next(error); }
 });
 
 /**
  * 개발자 도구 설정 변경
- * PUT /api/admin/dev-settings  body: { allowAcceptedRevert: boolean }
+ * PUT /api/admin/dev-settings  body: { allowAcceptedRevert?: boolean, columnMembersOnly?: boolean } — 보낸 것만 바꾼다
+ * - columnMembersOnly=true 면 이름이 '칼럼'인 탭을 찾아 그 id 를 적어 둔다(없으면 400). 탭 이름을 바꿔도 계속 걸린다.
  */
 router.put('/dev-settings', authenticate, authorize('ADMIN'), async (req, res, next) => {
   try {
-    const { allowAcceptedRevert } = req.body || {};
-    if (typeof allowAcceptedRevert !== 'boolean') {
+    const { allowAcceptedRevert, columnMembersOnly } = req.body || {};
+    if (allowAcceptedRevert === undefined && columnMembersOnly === undefined) {
+      throw new AppError('바꿀 설정이 없습니다.', 400);
+    }
+    if (allowAcceptedRevert !== undefined && typeof allowAcceptedRevert !== 'boolean') {
       throw new AppError('allowAcceptedRevert는 boolean이어야 합니다.', 400);
     }
-    await setSettingBool(ALLOW_ACCEPTED_REVERT, allowAcceptedRevert);
-    res.json({ allowAcceptedRevert });
+    if (columnMembersOnly !== undefined && typeof columnMembersOnly !== 'boolean') {
+      throw new AppError('columnMembersOnly는 boolean이어야 합니다.', 400);
+    }
+    if (columnMembersOnly === true) {
+      const tab = await findColumnTab();
+      if (!tab) throw new AppError(`[${MEMBERS_ONLY_TAB_NAME}] 탭이 없어요. 커뮤니티 탭 관리에서 먼저 만들어 주세요.`, 400);
+      await setSetting(MEMBERS_ONLY_TAB, String(tab.id));
+    } else if (columnMembersOnly === false) {
+      await setSetting(MEMBERS_ONLY_TAB, null);
+    }
+    if (allowAcceptedRevert !== undefined) await setSettingBool(ALLOW_ACCEPTED_REVERT, allowAcceptedRevert);
+    res.json(await devSettings());
   } catch (error) { next(error); }
 });
 

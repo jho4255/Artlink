@@ -934,7 +934,7 @@ PC/모바일 × 4계정 Playwright 전수 점검에서 나온 항목 일괄 반�
 
 ### 개발자 도구 탭 (수락 되돌리기 토글)
 - **AppSetting 모델** (key-value, 마이그레이션 `add_app_setting`): 런타임 전역 플래그 영속화. 헬퍼 `backend/src/lib/appSettings.ts` (`getSettingBool`/`setSettingBool`, 키 `allowAcceptedRevert`)
-- **API**: `GET/PUT /api/admin/dev-settings` (ADMIN 전용 토글, `admin.ts`) · `GET /api/settings/flags` (로그인 유저 누구나 — 갤러리 UI가 토글 상태 확인, `routes/settings.ts`)
+- **API**: `GET/PUT /api/admin/dev-settings` (ADMIN 전용 토글, `admin.ts` — 2026-12-07 부터 `{allowAcceptedRevert?, columnMembersOnly?}` 보낸 것만 바꾸고 `columnTab` 도 돌려준다, 아래 '칼럼 회원만 읽기') · `GET /api/settings/flags` (로그인 유저 누구나 — 갤러리 UI가 토글 상태 확인, `routes/settings.ts`)
 - **UI**: Admin 마이페이지 '운영 조회' 오른쪽 `개발자 도구` 탭 (`DevToolsSection`, MyPage.tsx). 스위치 토글 + 경고 배너. 쿼리키 `['dev-settings']`, 변경 시 `['feature-flags']` invalidate
 - **전이 규칙 변경** (`exhibition.ts` PATCH `/:id/applications/:appId`): 토글 ON이면 **전체 갤러리**가 수락→거절 가능. 수락→접수는 여전히 차단, **정산 완료(`settledAt`) 공모는 차단**
 - **되돌리기 정리 트랜잭션**: 해당 작가의 `ExhibitionSubmission`(제출물) + `ArtworkSale`(판매) + `ArtistSettlement`(정산비율) + `SettlementApproval`(정산승인) 삭제 + 제출 작품 이미지 파일 best-effort 삭제. 정원 슬롯·지원횟수는 동적 계산이라 자동 정상화 (지원 이력은 거절 상태로 유지)
@@ -3564,3 +3564,23 @@ lib/portfolioMetrics.ts  글꼴 6종의 실제 폭 표 → countLines · proseHe
 - **확인 데이터**: `seed-community-demo.ts` 가 시리즈 6개를 실제 API 로 — 한지우 '물의 기억'(3편 + 시리즈를 골라 둔 쓰던 글) · '처음 여는 개인전'(작업일지·전시 준비 두 탭) · 빈 '사진 찍기 연습' ·
   도하린 '목판 일기' 2 · 오세린 '버려진 것들로' 2 · 서도윤 '전시장 산책' 9(긴 시리즈). 한지우의 '작품 사진…' 글은 시리즈 밖(넣어 보기용).
 - **검증**: backend `community-series.test.ts` 18 · frontend `communitySeries.test.ts` 11 · e2e `93-community-series` 4 · 하니스 `scratchpad/series/look.js`(크롬·사파리 엔진 × PC·휴대폰, 17 확인 — 바꾼 것은 끝에 되돌린다).
+
+## 칼럼 '회원만 읽기' — 비회원은 앞부분만 (2026-12-07, CLAUDE.md 95)
+
+사용자 결정(목업 뒤): [칼럼] 탭에만 · 관리자 [개발자 도구] 스위치로 켜고 끈다 · '남은 분량 · 사진 N장' 줄은 없다. 목업은 비공개 캔버스(메모리 `column-preview-wall-mock-2026-12`).
+
+```
+ 관리자 [개발자 도구] [칼럼 회원만 읽기] ─ PUT /admin/dev-settings {columnMembersOnly} ─▶ '칼럼' 탭 id → AppSetting membersOnlyTabId (끄면 행 삭제)
+ 비회원 GET /community/:id ─ optionalAuth · viewerId 없음 · categoryId == 적어 둔 탭 ─▶ previewDoc(doc | legacyToPostDoc)
+      └ 잘렸으면 doc·body·images = 앞부분 · comments [] · poll(앞부분에 없으면 null) · profiles 글쓴이만 · preview {from}
+ 글 화면 ─ preview 면 흐림 + MembersWall(카카오 · 이메일 가입 · 로그인 — 모두 setPostLoginRedirect('/community/:id?from=N'))
+      └ 돌아오면 전문 → .post-body 의 N 번째 덩어리로 내려가고 ?from 삭제 · 화면 이동 없이 로그인되면 상세 다시 받기
+```
+
+- **규칙 한 곳** `backend/src/lib/postPreview.ts` — `previewDoc`(내용 덩어리 3개 · 짧은 글 40%·최소 1 · 소제목·빈 문단·구분선은 세지 않음 · 전체면 자르지 않음) · `membersOnlyTabId` · `findColumnTab`(이름 '칼럼', 보이는 탭 먼저) · `membersOnlyState`(개발자 도구 카드).
+  설정 값은 `lib/appSettings.ts` 의 `getSetting`/`setSetting`(null 이면 행 삭제).
+- **안 바꾼 것**: 목록(`rowSelect` 의 요약·사진 수·첫 사진) · 공유 미리보기 · 검색 · 읽는 시간(전문 기준) · 숫자 · 이 탭의 다른 글 · 시리즈 목차. 회원은 역할과 무관하게 전부.
+- **화면**: `components/post/MembersWall.tsx` · `frontend/src/lib/postPreview.ts`(`continueHref`·`readContinue`·`continueTarget`) · `CommunityPostPage`(흐림 `data-preview-fade` · 앞부분이면 댓글 칸 없음) ·
+  MyPage `DevToolsSection`(카드 둘 · 공용 `DevSwitch` · 칼럼 탭이 없으면 스위치 잠금).
+- **확인 데이터**: `backend/scripts/seed-column-demo.ts`(로컬 전용, 실제 API — 칼럼 탭·가상 필진·길이 다른 글 넷·댓글·스위치 켬, `--clean`).
+- **검증**: backend `column-members-only.test.ts` 12 · frontend `columnMembersOnly.test.ts` 6 · e2e `94-column-members-only` 2 · 하니스 `scratchpad/column-wall/look.js`(크롬·사파리 엔진 × PC·휴대폰, 27 확인).

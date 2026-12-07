@@ -27,7 +27,7 @@ paths:
   - "scratchpad/story-mock/**"
 ---
 
-# 커뮤니티 · ArtStory · 멘션 · 이웃
+# 커뮤니티 · ArtStory · 멘션 · 이웃 · 시리즈 · 칼럼 회원만 읽기
 
 > CLAUDE.md 에서 문장 그대로 옮긴 규칙이다(2026-12-06, 번호는 그대로). 커뮤니티 글쓰기/목록·ArtStory·멘션·하이라이트·이웃을 만질 때 먼저 읽을 것.
 
@@ -290,6 +290,30 @@ paths:
       도하린 2 · 오세린 2 · 서도윤 '전시장 산책' 9편). 한지우의 '작품 사진…' 글은 시리즈 밖 — 넣어 보기용.
     - 회귀: backend `community-series.test.ts`(18) · frontend `communitySeries.test.ts`(11) · e2e `93-community-series.spec.ts`(4 — 글쓰기에서 만들고 이어 쓰기 · 글 화면 [시리즈] → 관리 순서·빼기 → 내 글 넣기 · 남·비회원·익명 · 지우기) ·
       하니스 `scratchpad/series/look.js [chromium|webkit] [desktop|mobile]`(17 확인, 데모 DB 전용 — 바꾼 것은 끝에 되돌린다).
+
+95. **칼럼 '회원만 읽기' — 비회원은 [칼럼] 탭 글의 앞부분만** (2026-12-07, 사용자: "남은 분량 약 4분 · 사진 2장 이런건 없어도. 이건 칼럼에만 적용하고,
+    admin의 관리페이지 탭에서 개발자도구에서 끄고 켜서 적용할수있게". 목업은 비공개 캔버스, 메모리 `column-preview-wall-mock-2026-12`)
+    - **켜고 끄기는 관리자 마이페이지 [개발자 도구]의 [칼럼 회원만 읽기] 스위치**(`PUT /api/admin/dev-settings {columnMembersOnly}` — 보낸 것만 바꾼다, `allowAcceptedRevert` 와 같은 라우트).
+      탭 설정(`PostCategory`)에 칸을 두지 않았다(사용자 결정). 켤 때 이름이 '칼럼'인 탭을 찾아 **그 id 를 적어 둔다**(AppSetting `membersOnlyTabId` — 끄면 행을 지운다) →
+      켠 뒤 탭 이름을 바꿔도 계속 걸린다 · 칼럼 탭이 없으면 켤 수 없다(400, 화면은 스위치를 잠그고 이유를 적는다) · 적어 둔 탭이 지워지면 꺼진 것으로 본다. 기본은 꺼짐.
+    - ⚠️⚠️ **자르는 건 서버다** (`backend/src/lib/postPreview.ts` · `routes/community.ts GET /:id`) — 화면에서 흐리게만 하면 응답에 글이 다 들어 있어 주소만 알면 읽힌다.
+      비회원이 그 탭 글을 열면 `doc`·`body`·`images` 는 앞부분 기준 · `comments: []` · `poll` 은 앞부분에 없으면 null · `profiles` 는 글쓴이만 · `preview: { from }`(이어 읽을 자리 = 보낸 맨 바깥 노드 수).
+      회원(역할 무관)·다른 탭·꺼짐이면 `preview: null` 과 전문. 상세에 새 필드를 더하면 **비회원 앞부분 응답에서 새지 않는지** 볼 것(`column-members-only.test.ts` 가 응답 전체 문자열을 훑는다).
+    - **앞부분** = 내용 있는 맨 바깥 덩어리 **3개**(빈 문단·소제목·구분선은 세지 않는다 — 사이에 있으면 함께 간다) · 짧은 글은 덩어리의 **40%(최소 1)** · 그게 글 전체면 자르지 않는다(벽도 없다).
+      옛 글(문서 없음)은 `legacyToPostDoc` 으로 바꿔 같은 규칙.
+    - **그대로 두는 것**: 목록 카드(요약·사진 수·첫 사진) · 공유 미리보기(seoMeta) · 검색 · 제목·글쓴이·읽는 시간(전문 기준)·좋아요·댓글 **수** · 이 탭의 다른 글 · 시리즈 목차. 목록에 '회원 공개' 표시는 없다.
+    - **화면**(`CommunityPostPage`): 앞부분 끝을 흐리게(`data-preview-fade`, `pointer-events-none`) → 벽 `components/post/MembersWall.tsx`
+      ('가입하고 이어서 읽기' · [카카오로 시작하기] · [이메일로 가입] · '이미 회원이라면 로그인') → 좋아요·공유 줄. 댓글 칸은 없다.
+      ⚠️ **설명 문구를 더하지 말 것** — '남은 분량 약 N분 · 사진 N장' 줄도 사용자가 뺐다(소스 가드).
+      세 길 모두 떠나기 전에 `setPostLoginRedirect('/community/:id?from=N')` → 로그인·가입이 끝나면 이 글로 돌아와 **N 번째 덩어리(끊긴 자리)로 내려가고** `?from` 을 뗀다(`lib/postPreview.ts continueTarget`).
+      앞부분을 받아 둔 채 화면 이동 없이 로그인되면(앱 카카오 등) 상세를 다시 받는다(`isAuthenticated && post.preview` → invalidate).
+    - [개발자 도구]의 '임시 도구 — 끝나면 반드시 꺼 주세요' 안내는 **[수락 되돌리기] 카드 안**으로 옮겼다(칼럼 스위치는 켜 둔 채 쓰는 설정이다).
+    - 확인용 데이터: `cd backend && npx tsx scripts/seed-column-demo.ts`(로컬 전용 — [칼럼] 탭(없으면 만든다) · 가상 필진 '문서진'(`@community-demo.example.com`) · 길이가 다른 칼럼 넷
+      (덩어리 11 → 앞 3 · 6 → 2 · 3 → 1 · 1 → 벽 없음) · 댓글 · 스위치 켬, **실제 API 로 — 백엔드를 같은 DB 로 띄울 것**, `--clean` 이 스위치까지 원래대로).
+    - 회귀: backend `column-members-only.test.ts`(12 — 앞부분 규칙 · 응답 어디에도 숨긴 글·사진·댓글·투표가 없다 · 회원/다른 탭/짧은 글/옛 글 · 탭 이름 바꾸기 · 스위치 권한·400) ·
+      `dev-settings-revert.test.ts`(응답 모양) · frontend `columnMembersOnly.test.ts`(6 — 돌아올 주소·이어 읽을 자리·소스 가드) ·
+      e2e `94-column-members-only.spec.ts`(2 — 관리자 스위치 → 비회원 벽 → [로그인] → 끊긴 자리 · 다른 탭·짧은 글·끄면 전부) ·
+      하니스 `scratchpad/column-wall/look.js [chromium|webkit] [desktop|mobile]`(27 확인, 데모 DB 전용 — 스위치는 켠 상태로 되돌린다).
 
 ### 커뮤니티 (1단계, 2026-08-28) — 홈 개편 + 글로벌 게시판
 - **홈 구성**: 배너(HeroSlider) → ArtWorks → **[좌 인기글(커뮤니티) / 우 GOTM 레일]**.

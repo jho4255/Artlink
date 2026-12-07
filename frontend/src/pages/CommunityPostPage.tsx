@@ -14,6 +14,8 @@ import ProfilePopover, { type ProfileTarget } from '@/components/post/ProfilePop
 import MoveTabDialog from '@/components/post/MoveTabDialog';
 import SeriesDialog from '@/components/post/SeriesDialog';
 import { SeriesBox, SeriesLine } from '@/components/post/SeriesNav';
+import MembersWall from '@/components/post/MembersWall';
+import { continueHref, continueTarget, readContinue, type PostPreview } from '@/lib/postPreview';
 import { seriesLabelText, type PostSeriesInfo, type SeriesLabel } from '@/lib/postSeries';
 import { scrollToTarget } from '@/lib/scrollToTarget';
 import type { PollView } from '@/lib/postPoll';
@@ -58,6 +60,8 @@ interface PostDetail {
   poll?: PollView | null;
   /** 시리즈 글이면 목차·몇 편·앞뒤 편(서버가 센다) */
   series?: PostSeriesInfo | null;
+  /** 칼럼 '회원만 읽기'(규칙 95) — 비회원에게 앞부분만 왔으면 이어 읽을 자리. 서버가 본문·사진·댓글·투표를 이미 잘라 보냈다 */
+  preview?: PostPreview | null;
 }
 
 function Avatar({ a, size }: { a: Author; size: number }) {
@@ -236,6 +240,26 @@ export default function CommunityPostPage() {
     return () => clearTimeout(t);
   }, [loaded, wantComment, showComment, setParams]);
 
+  // 칼럼 '회원만 읽기'(규칙 95) — 앞부분만 받아 둔 채 로그인했으면(이메일 로그인·앱 카카오는 화면을 새로 불러오지 않는다) 전문을 다시 받는다
+  const previewed = !!post?.preview;
+  useEffect(() => {
+    if (isAuthenticated && previewed) void queryClient.invalidateQueries({ queryKey: ['community', 'post', id] });
+  }, [isAuthenticated, previewed, id, queryClient]);
+
+  // 가입·로그인하고 돌아왔으면(?from=) — 전문이 온 뒤 끊겼던 자리로. 다 했으면 주소에서 뗀다
+  const wantFrom = readContinue(params);
+  const fullLoaded = !!post && !post.preview;
+  useEffect(() => {
+    if (!fullLoaded || wantFrom == null) return;
+    const t = setTimeout(() => {
+      const el = continueTarget(document.querySelector('[data-post-body]'), wantFrom);
+      // 상단바(64·80px) 아래로 — 끊긴 자리의 첫 줄이 가리지 않게
+      if (el) window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 112), behavior: 'auto' });
+      setParams((p) => { p.delete('from'); return p; }, { replace: true });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [fullLoaded, wantFrom, setParams]);
+
   const closeProfile = useCallback(() => setProfile(null), []);
 
   if (isLoading) {
@@ -357,13 +381,16 @@ export default function CommunityPostPage() {
           </div>
         </header>
 
-        <div data-post-body className="mt-8 md:mt-10">
+        <div data-post-body className={`mt-8 md:mt-10 ${post.preview ? 'relative' : ''}`}>
           <PostBody
             doc={doc}
             onOpenImage={(images, index) => setLightbox({ images, index })}
             poll={{ postId: post.id, view: post.poll ?? null, loggedIn: isAuthenticated, onNeedLogin: () => { requireLogin(); } }}
           />
+          {/* 앞부분의 끝을 흐리게 — 숨긴 부분은 서버가 보내지 않았다(여기엔 없다) */}
+          {post.preview && <div aria-hidden="true" data-preview-fade className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-b from-white/0 to-white" />}
         </div>
+        {post.preview && <div className="mt-4 md:mt-6"><MembersWall returnTo={continueHref(post.id, post.preview.from)} /></div>}
 
         <div className="mx-auto mt-12 max-w-[680px] md:mt-16">
           {post.series && <div className="mb-10"><SeriesBox series={post.series} authorName={a.anonymous ? null : a.name} /></div>}
@@ -396,7 +423,8 @@ export default function CommunityPostPage() {
             </section>
           )}
 
-          {/* 댓글 — 답글은 맨 위 댓글 아래 한 단계 */}
+          {/* 댓글 — 답글은 맨 위 댓글 아래 한 단계. 앞부분만 받은 비회원에겐 없다(서버가 댓글을 안 보냈다 — 수는 위 줄에) */}
+          {!post.preview && (
           <section id="comments" aria-label="댓글" className="mt-12 scroll-mt-28">
             <h2 className="text-[17px] font-semibold text-gray-900">댓글 {post.commentCount}</h2>
             <ul className="mt-2">
@@ -470,6 +498,7 @@ export default function CommunityPostPage() {
               </div>
             </div>
           </section>
+          )}
         </div>
 
         {post.related.length > 0 && (

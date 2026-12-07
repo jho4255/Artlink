@@ -31,9 +31,10 @@ import { safeFileUrl } from '../lib/safeUrl';
 import { matchR2Base } from '../lib/r2Urls';
 import { resolveMentions, notifyMentions } from '../lib/mention';
 import {
-  sanitizePostDoc, applyAssetInfo, legacyToPostDoc, readingMinutes, postExcerpt, postDocLede, POST_DOC_LIMITS, POST_DOC_VERSION,
+  sanitizePostDoc, applyAssetInfo, legacyToPostDoc, readingMinutes, postExcerpt, postDocLede, postDocText, postDocImageSrcs, POST_DOC_LIMITS, POST_DOC_VERSION,
   type PostDoc,
 } from '../lib/postDoc';
+import { membersOnlyTabId, previewDoc } from '../lib/postPreview';
 import {
   asTabLayout, asWritePolicy, isCommunityWriter, resolveAnonymous, resolveWritableTab, writeBlockReason, WRITE_POLICIES, TAB_LAYOUTS, ensureDefaultTab,
   type TabRule,
@@ -821,12 +822,20 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     const isAuthor = viewerId != null && viewerId === post.authorId;
     const viewCount = post.viewCount;
 
+    // 칼럼 '회원만 읽기'(2026-12-07, 규칙 95) — 비회원이면 앞부분만 보낸다. ⚠️ 화면이 아니라 여기서 자른다(응답에 남으면 주소만 알면 읽힌다).
+    // 글·사진·댓글·투표를 모두 앞부분 기준으로 — 남는 건 제목·글쓴이·숫자·이 탭의 다른 글·시리즈 목차(제목만)
+    const gatedTab = viewerId == null ? await membersOnlyTabId() : null;
+    const pv = gatedTab != null && post.categoryId === gatedTab
+      ? previewDoc((post.doc as unknown as PostDoc | null) ?? legacyToPostDoc(post.body, post.images))
+      : null;
+    const cut = pv?.cut ? pv : null;
+
     // 프로필 카드(글쓴이·댓글 쓴 사람 — **실명인 사람만**) · 이 탭의 다른 글 · 투표
     const named = [
       ...(post.anonymous ? [] : [post.author]),
-      ...post.comments.filter((c) => !c.anonymous && !c.deletedAt).map((c) => c.author),
+      ...(cut ? [] : post.comments.filter((c) => !c.anonymous && !c.deletedAt).map((c) => c.author)),
     ];
-    const pollDef = asPollDef(post.poll);
+    const pollDef = cut && !cut.doc.content.some((n) => n.type === 'poll') ? null : asPollDef(post.poll);
     // 시리즈 — 목차(제목만)·몇 편·앞뒤 편. 익명 글은 시리즈에 넣지 않지만 혹시 섞여도 보이지 않게
     const seriesRow = post.seriesId && !post.anonymous
       ? await prisma.postSeries.findUnique({
@@ -854,8 +863,10 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     const relatedLabels = await seriesLabels(prisma, related);
 
     res.json({
-      id: post.id, title: post.title, body: post.body, images: post.images,
-      doc: post.doc ?? null, docVersion: post.docVersion,
+      id: post.id, title: post.title,
+      body: cut ? postDocText(cut.doc) : post.body,
+      images: cut ? postDocImageSrcs(cut.doc) : post.images,
+      doc: cut ? cut.doc : post.doc ?? null, docVersion: post.docVersion,
       readingMinutes: readingMinutes(post.body.length, post.images.length + post.videos.length),
       notice: post.notice, pinned: post.pinnedAt != null,
       category: shortTab(post.category),
@@ -865,7 +876,9 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       author: { ...serializeAuthor(post.anonymous, post.author, viewerId), ...(post.anonymous ? empty : profiles[post.author.id] ?? empty) },
       related: related.map((p) => serializeRow(p, viewerId, relatedLabels)),
       series,
-      comments: threadComments(post.comments, viewerId),
+      comments: cut ? [] : threadComments(post.comments, viewerId),
+      /** 비회원에게 앞부분만 보냈으면 `{ from }` — 이어 읽을 자리(전체 문서의 맨 바깥 노드 번호). 화면은 벽을 그리고, 가입하고 돌아오면 거기로 내려간다 */
+      preview: cut ? { from: cut.blocks } : null,
       /** 실명인 글쓴이·댓글 쓴 사람의 홈페이지·한 줄 소개(user id → ) — 이름을 누르면 뜨는 프로필 카드 */
       profiles,
       poll,

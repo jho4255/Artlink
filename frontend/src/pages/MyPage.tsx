@@ -2543,20 +2543,52 @@ function GotmManageSection() {
 // (옛 `GET/PATCH /api/reports` 라우트와 표는 남아 있다 — retiredApis.test.ts 가 화면에서 다시 부르지 않게 막는다)
 
 // ========== 개발자 도구 (Admin) — 런타임 전역 플래그 토글 ==========
+interface DevSettings {
+  allowAcceptedRevert: boolean;
+  /** 칼럼 '회원만 읽기'(규칙 95) — 켜면 비회원은 [칼럼] 탭 글의 앞부분만 */
+  columnMembersOnly: boolean;
+  /** 대상 탭 — 켜져 있으면 적어 둔 탭, 꺼져 있으면 켜면 걸릴 '칼럼' 탭. 없으면 null(켤 수 없다) */
+  columnTab: { id: number; name: string } | null;
+}
+type DevSettingKey = 'allowAcceptedRevert' | 'columnMembersOnly';
+
+/** 켜고 끄는 스위치 하나 — 두 카드가 같이 쓴다 */
+function DevSwitch({ label, on, loading, disabled, onToggle }: { label: string; on: boolean; loading: boolean; disabled?: boolean; onToggle: () => void }) {
+  if (loading) return <div className="w-12 h-7 rounded-full bg-gray-100 animate-pulse shrink-0" />;
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'bg-accent' : 'bg-gray-300'}`}
+    >
+      <span className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-6' : 'left-1'}`} />
+    </button>
+  );
+}
+
 function DevToolsSection() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery<{ allowAcceptedRevert: boolean }>({
+  const { data, isLoading } = useQuery<DevSettings>({
     queryKey: ['dev-settings'],
     queryFn: () => api.get('/admin/dev-settings').then(r => r.data),
     staleTime: 0,
   });
   const toggleMutation = useMutation({
-    mutationFn: (allowAcceptedRevert: boolean) =>
-      api.put('/admin/dev-settings', { allowAcceptedRevert }).then(r => r.data),
-    onSuccess: (res) => {
+    mutationFn: (body: Partial<Record<DevSettingKey, boolean>>) =>
+      api.put<DevSettings>('/admin/dev-settings', body).then(r => r.data),
+    onSuccess: (res, body) => {
       queryClient.setQueryData(['dev-settings'], res);
-      queryClient.invalidateQueries({ queryKey: ['feature-flags'] });
-      toast.success(res.allowAcceptedRevert ? '수락 되돌리기가 활성화되었습니다.' : '수락 되돌리기가 비활성화되었습니다.');
+      if ('allowAcceptedRevert' in body) {
+        queryClient.invalidateQueries({ queryKey: ['feature-flags'] });
+        toast.success(res.allowAcceptedRevert ? '수락 되돌리기가 활성화되었습니다.' : '수락 되돌리기가 비활성화되었습니다.');
+      } else {
+        // 글 화면은 다음에 열 때 다시 받는다(관리자 본인은 회원이라 어느 쪽이든 전부 보인다)
+        queryClient.invalidateQueries({ queryKey: ['community', 'post'] });
+        toast.success(res.columnMembersOnly ? '칼럼 회원만 읽기가 활성화되었습니다.' : '칼럼 회원만 읽기가 비활성화되었습니다.');
+      }
     },
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
@@ -2565,15 +2597,17 @@ function DevToolsSection() {
   });
 
   const on = !!data?.allowAcceptedRevert;
+  const columnOn = !!data?.columnMembersOnly;
+  const columnTab = data?.columnTab ?? null;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
-        <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-        <p>개발/운영 지원용 임시 도구입니다. 필요할 때만 켜고, 작업이 끝나면 반드시 꺼주세요.</p>
-      </div>
-
       <div className="border border-gray-200 rounded-2xl p-5">
+        {/* '임시 도구 — 끝나면 끄기' 는 이 스위치 얘기다(칼럼 스위치는 켜 둔 채 쓰는 설정이라 카드 안으로 옮겼다) */}
+        <div className="mb-4 flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+          <p>개발/운영 지원용 임시 도구입니다. 필요할 때만 켜고, 작업이 끝나면 반드시 꺼주세요.</p>
+        </div>
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="text-base font-medium text-gray-900">수락 상태 되돌리기 허용</p>
@@ -2583,23 +2617,32 @@ function DevToolsSection() {
               모집 정원 슬롯이 복구됩니다. (정산 완료된 공모는 되돌리기 불가)
             </p>
           </div>
-          {isLoading ? (
-            <div className="w-12 h-7 rounded-full bg-gray-100 animate-pulse shrink-0" />
-          ) : (
-            <button
-              role="switch"
-              aria-checked={on}
-              aria-label="수락 상태 되돌리기 허용"
-              disabled={toggleMutation.isPending}
-              onClick={() => toggleMutation.mutate(!on)}
-              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${on ? 'bg-accent' : 'bg-gray-300'}`}
-            >
-              <span className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-6' : 'left-1'}`} />
-            </button>
-          )}
+          <DevSwitch label="수락 상태 되돌리기 허용" on={on} loading={isLoading} disabled={toggleMutation.isPending} onToggle={() => toggleMutation.mutate({ allowAcceptedRevert: !on })} />
         </div>
         <p className={`mt-3 text-xs font-medium ${on ? 'text-accent' : 'text-gray-400'}`}>
           {isLoading ? '상태 확인 중...' : on ? '● 현재 활성화됨 — 전체 갤러리에 적용 중' : '○ 현재 비활성화됨 (기본값)'}
+        </p>
+      </div>
+
+      <div data-dev-column className="border border-gray-200 rounded-2xl p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-base font-medium text-gray-900">칼럼 회원만 읽기</p>
+            <p className="text-sm text-gray-500 mt-1 leading-relaxed">
+              켜면 <b>비회원</b>은 <b>[{columnTab?.name ?? '칼럼'}]</b> 탭 글의 <b>앞부분만</b> 보고, 이어서 읽으려면 가입하거나 로그인해야 합니다. 다른 탭은 그대로입니다.
+            </p>
+          </div>
+          <DevSwitch
+            label="칼럼 회원만 읽기" on={columnOn} loading={isLoading}
+            disabled={toggleMutation.isPending || (!columnOn && !columnTab)}
+            onToggle={() => toggleMutation.mutate({ columnMembersOnly: !columnOn })}
+          />
+        </div>
+        <p className={`mt-3 text-xs font-medium ${columnOn ? 'text-accent' : 'text-gray-400'}`}>
+          {isLoading ? '상태 확인 중...'
+            : columnOn ? `● 현재 활성화됨 — [${columnTab?.name ?? '칼럼'}] 탭에 적용 중`
+            : columnTab ? '○ 현재 비활성화됨 (기본값)'
+            : '○ [칼럼] 탭이 없어 켤 수 없습니다 — 커뮤니티 탭 관리에서 먼저 만들어 주세요'}
         </p>
       </div>
     </div>

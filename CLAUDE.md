@@ -26,7 +26,7 @@ ArtLink — 갤러리-아티스트 매칭 모바일웹 플랫폼 (PWA). 3가지 
 | `.claude/rules/homepage.md` | 작가·갤러리 홈페이지 · 편집 화면 | 31, 49, 50, 51, 56, 60, 71, 72, 82 |
 | `.claude/rules/home-and-lists.md` | 홈 · 작가 탭 · 목록/상세 · 등록 화면 · 배너 · 소개 팝업 | 48, 73, 83, 84 · '갤러리 리뷰에서' · '[작가] 탭' · '홈 레이아웃' |
 | `.claude/rules/chat.md` | ArtTalk(대화) | 33, 87 · '대화 — 갠톡' |
-| `.claude/rules/community-story.md` | 커뮤니티 · ArtStory · 멘션 · 이웃 · 시리즈 | 80, 81, 94 · '커뮤니티 · 소셜' · '@멘션 · 하이라이트' · '커뮤니티 (1단계' |
+| `.claude/rules/community-story.md` | 커뮤니티 · ArtStory · 멘션 · 이웃 · 시리즈 · 칼럼 회원만 읽기 | 80, 81, 94, 95 · '커뮤니티 · 소셜' · '@멘션 · 하이라이트' · '커뮤니티 (1단계' |
 | `.claude/rules/admin.md` | 관리자 화면 · 통계 · 1:1 문의 알림 | 58, 64, 78, 89 |
 | `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드 앱 · 카카오 | 52, 66, 79, 86 |
 | `.claude/rules/images.md` | 업로드 이미지 · 썸네일 | 21b, 55 |
@@ -93,7 +93,7 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 
 ## Testing
 
-- **테스트 수**(2026-11-30): Backend 1986 (supertest, `artlink_test` DB 순차) · Frontend 2004 (jsdom) · E2E 556. 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
+- **테스트 수**(2026-12-07): Backend 2018 (supertest, `artlink_test` DB 순차) · Frontend 2032 (jsdom) · E2E 556(11-30 기준 — 그 뒤 `93`·`94` 스펙 6 추가). 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
 - 전체 실행 기준선: 실패는 `12`(FAQ 복원 전 스펙) 1개·`53`(핸들 주소 2개, 실행 순서 의존 — 2026-11-14 고쳤다, 전체 실행 재확인 전) 뿐 — 2026-11-13 445개 중 435 통과 · 4 건너뜀 · 그 밖의 실패 3개는 아래 두 ⚠️ 와 `59` 위치자로 고쳤다. (옛 주의 '전체 실행 전에 백엔드를 새로 띄울 것'의 이유였던 조회수 '30분 안 같은 사람' 기억은 2026-12-06 에 없앴다 — 커뮤니티 조회수는 화면을 열 때마다 센다.) ⚠️ 읽은 알림은 안 읽은 알림 뒤로 가므로(벨은 10줄) 알림을 다시 누르는 스펙은 시작할 때 `read-all` 할 것(`78` B — 전체 실행에선 작가 계정에 안 읽은 알림이 99개 넘게 쌓인다). ⚠️ E2E 의 `DATABASE_URL` 에 Prisma 전용 옵션(`?connection_limit=…`)을 붙이지 말 것 — `38`·`56` 이 그 주소로 `psql` 을 불러 'invalid URI query parameter' 로 실패한다. 그 밖에 `62` F(프로필 탭 주소 칸)가 가끔 흔들린다: 프로필 탭이 `/auth/me` 응답으로 입력 칸을 다시 채워, 응답이 늦으면 먼저 친 글자를 덮는 옛 경쟁 — 다시 돌리면 통과
 - ⚠️ **훅은 `if (isLoading) return` 위에** — `__tests__/hooksBeforeReturn.test.ts` 가 소스를 훑어 막는다. 2026-09-19 배포에서 아래에 둔 훅 때문에
   작가 홈페이지 전체가 React #310 으로 죽었는데 jsdom 은 로딩 분기를 안 지나 못 잡았다. **배포 후 스모크는 데이터가 늦게 오는 화면을 포함할 것.**
