@@ -43,52 +43,53 @@ model User {
   applications          Application[]
   notifications         Notification[]
   pushTokens            PushToken[]
-  homepageInquiries     HomepageInquiry[]      @relation("homepageInquiryOwner")
+  homepageInquiries     HomepageInquiry[]       @relation("homepageInquiryOwner")
   dailyVisits           DailyVisit[]
   portfolioExports      PortfolioExport[]
   inquiries             Inquiry[]
   portfolioImageLikes   PortfolioImageLike[]
-  sentMessages          Message[]              @relation("sentMessages")
-  receivedMessages      Message[]              @relation("receivedMessages")
-  messageReports        MessageReport[]        @relation("messageReports")
+  sentMessages          Message[]               @relation("sentMessages")
+  receivedMessages      Message[]               @relation("receivedMessages")
+  messageReports        MessageReport[]         @relation("messageReports")
   chatParticipations    ChatParticipant[]
-  chatMessages          ChatMessage[]          @relation("chatSender")
-  chatsCreated          Chat[]                 @relation("chatCreator")
-  blocksMade            UserBlock[]            @relation("blocker") // 내가 차단한 사람(ArtTalk, 2026-11-19)
-  blocksReceived        UserBlock[]            @relation("blocked") // 나를 차단한 사람
-  chatReportsMade       ChatReport[]           @relation("chatReporter")
-  chatReportsReceived   ChatReport[]           @relation("chatReportTarget")
+  chatMessages          ChatMessage[]           @relation("chatSender")
+  chatsCreated          Chat[]                  @relation("chatCreator")
+  blocksMade            UserBlock[]             @relation("blocker") // 내가 차단한 사람(ArtTalk, 2026-11-19)
+  blocksReceived        UserBlock[]             @relation("blocked") // 나를 차단한 사람
+  chatReportsMade       ChatReport[]            @relation("chatReporter")
+  chatReportsReceived   ChatReport[]            @relation("chatReportTarget")
   exhibitionSubmissions ExhibitionSubmission[]
-  submissionEdits       ExhibitionSubmission[] @relation("submissionEditor") // 갤러리/Admin 이 대신 입력해 준 작가 자료
-  artworkSales          ArtworkSale[]          @relation("artworkSales")
-  artistSettlements     ArtistSettlement[]     @relation("artistSettlements")
-  settlementApprovals   SettlementApproval[]   @relation("settlementApprovals")
-  artworkScraps         ArtworkScrap[]         @relation("artworkScraps")
-  invitesReceived       ExhibitionInvite[]     @relation("invitesReceived")
-  invitesSent           ExhibitionInvite[]     @relation("invitesSent")
-  kanbanBoards          KanbanBoard[]          @relation("kanbanBoardCreator")
-  kanbanCardsAssigned   KanbanCard[]           @relation("kanbanAssignee")
-  kanbanCardsCreated    KanbanCard[]           @relation("kanbanCardCreator")
-  kanbanComments        KanbanComment[]        @relation("kanbanCommentAuthor")
-  posts                 Post[]                 @relation("postAuthor")
-  postComments          PostComment[]          @relation("postCommentAuthor")
-  postLikes             PostLike[]             @relation("postLiker")
-  postDrafts            PostDraft[]            @relation("postDraftAuthor")
-  postAssets            PostAsset[]            @relation("postAssets")
-  communityWriter       CommunityWriter?       @relation("communityWriter")
-  postPollVotes         PostPollVote[]         @relation("postPollVoter")
-  following             Follow[]               @relation("follower") // 내가 이웃 추가한 사람들
-  followers             Follow[]               @relation("following") // 나를 이웃 추가한 사람들
-  stories               Story[]                @relation("storyAuthor")
-  storyLikes            StoryLike[]            @relation("storyLiker")
-  storyComments         StoryComment[]         @relation("storyCommentAuthor")
-  storyHighlights       StoryHighlight[]       @relation("storyHighlights")
-  storyReports          StoryReport[]          @relation("storyReporter")
-  storyMutes            StoryMute[]            @relation("storyMuter") // 내가 그만 보기 한 사람
-  storyMutedBy          StoryMute[]            @relation("storyMuted") // 나를 그만 보기 한 사람
-  guestbookReceived     GuestbookEntry[]       @relation("guestbookTarget") // 내 방명록에 달린 글
-  guestbookWritten      GuestbookEntry[]       @relation("guestbookAuthor") // 내가 남긴 방명록 글
-  guestArtistOf         ExhibitionGuestArtist? @relation("guestArtist") // 비회원 작가 계정이면 그 공모(규칙 91)
+  submissionEdits       ExhibitionSubmission[]  @relation("submissionEditor") // 갤러리/Admin 이 대신 입력해 준 작가 자료
+  artworkSales          ArtworkSale[]           @relation("artworkSales")
+  artistSettlements     ArtistSettlement[]      @relation("artistSettlements")
+  settlementApprovals   SettlementApproval[]    @relation("settlementApprovals")
+  artworkScraps         ArtworkScrap[]          @relation("artworkScraps")
+  invitesReceived       ExhibitionInvite[]      @relation("invitesReceived")
+  invitesSent           ExhibitionInvite[]      @relation("invitesSent")
+  kanbanBoards          KanbanBoard[]           @relation("kanbanBoardCreator")
+  kanbanCardsAssigned   KanbanCard[]            @relation("kanbanAssignee")
+  kanbanCardsCreated    KanbanCard[]            @relation("kanbanCardCreator")
+  kanbanComments        KanbanComment[]         @relation("kanbanCommentAuthor")
+  posts                 Post[]                  @relation("postAuthor")
+  postComments          PostComment[]           @relation("postCommentAuthor")
+  postLikes             PostLike[]              @relation("postLiker")
+  postDrafts            PostDraft[]             @relation("postDraftAuthor")
+  postSeries            PostSeries[]            @relation("postSeriesAuthor")
+  postAssets            PostAsset[]             @relation("postAssets")
+  communityWriter       CommunityWriter?        @relation("communityWriter")
+  postPollVotes         PostPollVote[]          @relation("postPollVoter")
+  following             Follow[]                @relation("follower") // 내가 이웃 추가한 사람들
+  followers             Follow[]                @relation("following") // 나를 이웃 추가한 사람들
+  stories               Story[]                 @relation("storyAuthor")
+  storyLikes            StoryLike[]             @relation("storyLiker")
+  storyComments         StoryComment[]          @relation("storyCommentAuthor")
+  storyHighlights       StoryHighlight[]        @relation("storyHighlights")
+  storyReports          StoryReport[]           @relation("storyReporter")
+  storyMutes            StoryMute[]             @relation("storyMuter") // 내가 그만 보기 한 사람
+  storyMutedBy          StoryMute[]             @relation("storyMuted") // 나를 그만 보기 한 사람
+  guestbookReceived     GuestbookEntry[]        @relation("guestbookTarget") // 내 방명록에 달린 글
+  guestbookWritten      GuestbookEntry[]        @relation("guestbookAuthor") // 내가 남긴 방명록 글
+  guestArtistOf         ExhibitionGuestArtist?  @relation("guestArtist") // 비회원 작가 계정이면 그 공모(규칙 91)
   guestArtistsAdded     ExhibitionGuestArtist[] @relation("guestArtistAdder")
 
   @@unique([provider, providerId])
@@ -313,6 +314,11 @@ model Post {
   excerpt      String?
   // 글마다 실명(닉네임+역할)/익명 선택 — true 면 응답에서 작성자 신원을 가린다
   anonymous    Boolean       @default(false)
+  /// 시리즈(2026-12-07, 규칙 94) — 글쓴이가 자기 글을 묶는다. 탭과 무관. 익명 글은 넣지 않는다(누가 썼는지 드러난다)
+  seriesId     Int?
+  series       PostSeries?   @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  /// 시리즈 안 순서(작을수록 앞). ⚠️ '몇 편'이 아니다 — 편 번호는 읽을 때 이 순서로 센다(지우고 빼도 번호가 비지 않게)
+  seriesOrder  Int?
   // 랭킹·목록을 매번 집계하지 않으려고 비정규화해서 들고 있는다
   likeCount    Int           @default(0)
   commentCount Int           @default(0)
@@ -330,6 +336,24 @@ model Post {
   @@index([categoryId])
   @@index([pinnedAt])
   @@index([authorId])
+  @@index([seriesId, seriesOrder])
+}
+
+/// 커뮤니티 시리즈(2026-12-07, 규칙 94) — **글쓴이의 묶음**. 탭과 무관(칼럼 글과 자유게시판 글을 한 시리즈로 묶어도 된다).
+/// 지워도 글은 남는다(Post.seriesId SetNull). 표지는 따로 없다 — 첫 편의 첫 사진.
+model PostSeries {
+  id          Int         @id @default(autoincrement())
+  authorId    Int
+  author      User        @relation("postSeriesAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  posts       Post[]
+  drafts      PostDraft[]
+
+  /// 한 사람이 같은 이름을 둘 만들지 않는다 — DB 가 판정하고 P2002 를 409 로 바꾼다(규칙 46)
+  @@unique([authorId, title])
 }
 
 /// 커뮤니티 글 **작업본** (2026-11-13) — 쓰는 중인 새 글(postId 없음)과 고치는 중인 글(postId 있음).
@@ -345,6 +369,9 @@ model PostDraft {
   categoryId Int?
   category   PostCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   anonymous  Boolean       @default(false)
+  /// 올릴 때 넣을 시리즈(2026-12-07) — 내 시리즈만. 시리즈를 지우면 null
+  seriesId   Int?
+  series     PostSeries?   @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   title      String        @default("")
   doc        Json
   /// 문서 속 사진·동영상 주소(서버가 뽑는다) — 파일을 지워도 되는지 볼 때 쓴다
@@ -449,7 +476,7 @@ model Gallery {
   status                  String    @default("PENDING") // PENDING, APPROVED, REJECTED
   rejectReason            String?
   /// 관리자가 승인·거절한 때(2026-11-21, [승인 관리] 처리한 요청 · 통계 운영 속도) — 그 전 결정은 승인 알림 시각으로 채웠다(없으면 null)
-  reviewedAt   DateTime?
+  reviewedAt              DateTime?
   ownerName               String
   mainImage               String?
   instagramUrl            String? // 인스타그램 주소 (@handle) — 연동 시 저장, 연결 해제 전까지 유지
@@ -530,7 +557,7 @@ model Exhibition {
   status                String    @default("PENDING") // PENDING, APPROVED, REJECTED (승인 상태)
   rejectReason          String?
   /// 관리자가 승인·거절한 때(2026-11-21) — 아트링크 주최(등록 즉시 게시)는 null
-  reviewedAt   DateTime?
+  reviewedAt            DateTime?
   hostType              String    @default("GALLERY") // GALLERY(갤러리 주최, 기본) | ADMIN(아트링크 주최 — 운영은 managers 갤러리들에게 위임)
   // 공모만 진행할 것인가 (2026-09-10).
   //   false(기본) — 지원 → 수락 → 자료제출 → 전시 → 정산 까지 전부 (지금까지의 동작)
@@ -567,7 +594,7 @@ model Exhibition {
   //    둘 다 Admin 전용 + hostType='ADMIN' 검사를 거친다.
   // ⚠️ 읽는 쪽은 반드시 `gallery?.` 로 볼 것 — 옛 코드가 `exhibition.gallery.name` 처럼 바로 꺼내고 있었다.
   galleryId           Int?
-  gallery             Gallery?               @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  gallery             Gallery?                  @relation(fields: [galleryId], references: [id], onDelete: Cascade)
   managers            ExhibitionManager[]
   applications        Application[]
   favorites           Favorite[]
@@ -578,7 +605,7 @@ model Exhibition {
   notices             ExhibitionNotice[]
   submissions         ExhibitionSubmission[]
   sales               ArtworkSale[]
-  attachmentHits ExhibitionAttachmentHit[]
+  attachmentHits      ExhibitionAttachmentHit[]
   settlements         ArtistSettlement[]
   settlementApprovals SettlementApproval[]
   invites             ExhibitionInvite[]
@@ -955,17 +982,17 @@ model Inquiry {
 
 // 승인 요청 (갤러리/공모 수정 요청)
 model ApprovalRequest {
-  id           Int      @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
   type         String // GALLERY_EDIT, EXHIBITION_EDIT
   targetId     Int // galleryId or exhibitionId
   changes      String // JSON string of requested changes
-  status       String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  status       String    @default("PENDING") // PENDING, APPROVED, REJECTED
   rejectReason String?
   /// 관리자가 처리한 때(2026-11-21) — 그 전 기록은 updatedAt 으로 채웠다
   decidedAt    DateTime?
   requesterId  Int
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([status])
 }

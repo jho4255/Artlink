@@ -54,6 +54,7 @@ const MessagesPage = lazyWithReload(() => import('@/pages/MessagesPage'));
 const CommunityPage = lazyWithReload(() => import('@/pages/CommunityPage'));
 const CommunityWritePage = lazyWithReload(() => import('@/pages/CommunityWritePage'));
 const CommunityPostPage = lazyWithReload(() => import('@/pages/CommunityPostPage'));
+const CommunitySeriesPage = lazyWithReload(() => import('@/pages/CommunitySeriesPage'));
 const FeedPage = lazyWithReload(() => import('@/pages/FeedPage'));
 const StoryComposePage = lazyWithReload(() => import('@/pages/StoryComposePage'));
 const GalleryRegisterPage = lazyWithReload(() => import('@/pages/MyPage').then(m => ({ default: m.GalleryRegisterPage })));
@@ -172,6 +173,8 @@ export default function App() {
         {/* 커뮤니티 — 읽기는 공개, 글쓰기/댓글은 페이지 내부에서 로그인 게이팅 */}
         <Route path="/community" element={<CommunityPage />} />
         <Route path="/community/:id" element={<CommunityPostPage />} />
+        {/* 시리즈(2026-12-07, 규칙 94) — 글쓴이가 묶은 글. 읽기는 공개, 관리는 페이지 안에서 주인만 */}
+        <Route path="/community/series/:id" element={<CommunitySeriesPage />} />
         {/* ArtStory(2026-11-14) — 전체공개 소식은 비회원도 본다. 이웃·내 소식 탭은 화면이 로그인일 때만 보인다 */}
         <Route path="/feed" element={<FeedPage />} />
         <Route path="/support" element={<SupportPage />} />

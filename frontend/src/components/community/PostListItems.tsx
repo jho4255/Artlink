@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
-import { Eye, Heart, MessageCircle, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Eye, Heart, Layers, MessageCircle, Pin, PinOff, Trash2 } from 'lucide-react';
 import Thumb from '@/components/shared/Thumb';
 import { timeAgo } from '@/lib/utils';
 import { authorLine, type PostAuthor } from '@/lib/postAuthor';
+import { seriesLabelText, type SeriesLabel } from '@/lib/postSeries';
 
 export type { PostAuthor };
 
@@ -17,6 +18,8 @@ export interface PostRowData {
   notice: boolean; pinned: boolean;
   category: { id: number; name: string; slug: string; layout?: string; writePolicy?: string } | null;
   author: PostAuthor;
+  /** 시리즈 글이면 '시리즈명 · N편'(서버가 센다, 2026-12-07 규칙 94). 목록 위에 시리즈를 따로 늘어놓지 않는다 — 카드에 한 줄만 */
+  series?: SeriesLabel | null;
 }
 
 
@@ -26,13 +29,19 @@ function Tag({ p, showTab }: { p: PostRowData; showTab: boolean }) {
   if (p.notice) parts.push({ text: '공지', accent: true, strong: true });
   // 탭 이름 — 전체 보기에서만. ⚠️ 공지 배지와 같은 글자면 안 그린다(관리자가 탭 이름을 '공지'로 지으면 '공지 공지')
   if (showTab && p.category && !(p.notice && p.category.name === '공지')) parts.push({ text: p.category.name, accent: writer });
-  if (parts.length === 0 && !p.pinned) return null;
+  if (parts.length === 0 && !p.pinned && !p.series) return null;
   return (
     <span className="flex flex-wrap items-center gap-x-1.5 text-[12px] font-medium">
       {p.pinned && <Pin size={12} className="text-gray-500" aria-label="고정됨" />}
       {parts.map((x, i) => (
         <span key={i} className={`${x.accent ? 'text-accent' : 'text-gray-500'} ${x.strong ? 'font-semibold' : ''}`}>{i > 0 && <span className="mr-1.5 text-gray-300">·</span>}{x.text}</span>
       ))}
+      {p.series && (
+        <span className="inline-flex min-w-0 items-center gap-1 font-normal text-gray-500" data-series-tag>
+          {parts.length > 0 && <span className="mr-0.5 text-gray-300">·</span>}
+          <Layers size={12} aria-hidden="true" className="shrink-0" /><span className="sr-only">시리즈 </span>{seriesLabelText(p.series)}
+        </span>
+      )}
     </span>
   );
 }

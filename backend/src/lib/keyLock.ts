@@ -47,6 +47,10 @@ export const LOCK_NS = {
   exhibitionSeats: 7116,
   /** 비회원 작가 — 공모마다 200명 상한(2026-11-23, lib/guestArtists.ts) — key = exhibitionId */
   guestArtists: 7117,
+  /** 커뮤니티 시리즈 — 한 사람당 개수 상한(2026-12-07, lib/postSeries.ts) — key = userId */
+  postSeriesCreate: 7118,
+  /** 커뮤니티 시리즈 — 맨 끝에 붙이기·순서 바꾸기를 시리즈마다 차례로(같은 순서 번호가 둘 생기지 않게) — key = seriesId */
+  postSeriesOrder: 7119,
 } as const;
 
 export async function withKeyLock<T>(ns: number, key: number, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {

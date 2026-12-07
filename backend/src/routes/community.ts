@@ -17,6 +17,7 @@
  * - 사진·동영상 파일은 글쓰기로 올린 것(`PostAsset`)만, 아무 글·작업본도 안 쓸 때만 지운다(`lib/postAssets.ts`).
  * - 표지는 따로 고르지 않는다 — 첫 사진(2026-11-13 사용자 결정).
  * - 투표(한 글에 하나, `lib/postPoll.ts`) · 대댓글(한 단계, 답글이 곧 그 사람을 부르는 것 — 댓글 @멘션은 없앴다).
+ * - 시리즈(2026-12-07, 규칙 94) — 글쓴이가 자기 글을 묶는다(`/series…`, `lib/postSeries.ts`). 탭과 무관 · 익명 글은 넣지 않는다 · 편 번호는 읽을 때 센다.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -41,6 +42,10 @@ import { cleanupPostImages, prunePostAssets } from '../lib/postAssets';
 import { withKeyLock, LOCK_NS } from '../lib/keyLock';
 import { asPollDef, checkVote, pollView, samePoll, samePollShape } from '../lib/postPoll';
 import { logger } from '../lib/logger';
+import {
+  SERIES_LIMITS, SERIES_POST_ORDER, SERIES_VISIBLE, appendToSeries, createSeries, ownSeries, removeFromSeries, reorderSeries, seriesLabels,
+  type SeriesLabel,
+} from '../lib/postSeries';
 
 const router = Router();
 
@@ -80,6 +85,8 @@ const createSchema = z.object({
   draftId: z.number().int().positive().optional(),
   anonymous: z.boolean().optional().default(false),
   categoryId: z.number().int().positive().nullable().optional(),
+  /** 넣을 시리즈(내 것만, 맨 끝 편으로) — 익명이면 400 */
+  seriesId: z.number().int().positive().nullable().optional(),
   // ⚠️ 아래 둘은 **Admin 만** 반영된다. 스키마에서 받기만 하고 권한은 핸들러가 판정한다
   //    (클라이언트가 보냈다는 이유로 공지·고정이 되면 안 된다).
   notice: z.boolean().optional().default(false),
@@ -144,7 +151,7 @@ const shortTab = (c: { id: number; name: string; slug: string; layout?: string; 
 const rowSelect = {
   id: true, title: true, body: true, images: true, videos: true, excerpt: true,
   likeCount: true, commentCount: true, viewCount: true, createdAt: true, notice: true, pinnedAt: true, anonymous: true,
-  author: authorSelect, category: true,
+  author: authorSelect, category: true, seriesId: true,
 } as const;
 
 /** 글 목록 한 줄 — 목록·인기글·이 탭의 다른 글이 같이 쓴다 */
@@ -152,7 +159,7 @@ function serializeRow(p: {
   id: number; title: string; body: string; images: string[]; videos: string[]; excerpt: string | null;
   likeCount: number; commentCount: number; viewCount: number; createdAt: Date; notice: boolean; pinnedAt: Date | null; anonymous: boolean;
   author: AuthorRow; category: { id: number; name: string; slug: string; layout?: string; writePolicy?: string } | null;
-}, viewerId?: number) {
+}, viewerId?: number, series?: Map<number, SeriesLabel>) {
   return {
     id: p.id, title: p.title,
     // 목록엔 본문을 짧게만 (전문은 상세에서) — 문서 글은 등록 때 만든 리드(소제목·목록을 건너뛴 첫 문단들), 옛 글은 body 앞부분
@@ -167,6 +174,8 @@ function serializeRow(p: {
     notice: p.notice, pinned: p.pinnedAt != null,
     category: shortTab(p.category),
     author: serializeAuthor(p.anonymous, p.author, viewerId),
+    /** '시리즈명 · N편'(목록 카드) — `seriesLabels` 로 한 번에 센다. 익명 글·시리즈 밖 글은 null */
+    series: series?.get(p.id) ?? null,
   };
 }
 
@@ -213,7 +222,7 @@ function threadComments(rows: CommentRow[], viewerId?: number) {
  * 필진 탭의 실명 글을 **처음 올렸을 때** 이웃(나를 이웃 추가한 사람)에게 알린다.
  * 익명 글·자유 탭 글은 알리지 않는다 — 익명이면 누군지 드러나고, 잡담마다 알림이 가면 사람들이 알림을 끈다.
  */
-async function notifyFollowersOfNewPost(post: { id: number; title: string }, author: AuthorRow): Promise<void> {
+async function notifyFollowersOfNewPost(post: { id: number; title: string }, author: AuthorRow, series: { title: string; index: number } | null = null): Promise<void> {
   try {
     const followers = await prisma.follow.findMany({
       where: { followingId: author.id, followerId: { not: author.id }, follower: { deletedAt: null } },
@@ -223,7 +232,9 @@ async function notifyFollowersOfNewPost(post: { id: number; title: string }, aut
     const name = author.nickname || author.name;
     await prisma.notification.createMany({
       data: followers.map((f) => ({
-        userId: f.followerId, type: 'POST_NEW', message: `${name}님이 새 글을 올렸어요: ${post.title}`,
+        // 시리즈 글이면 몇 편인지 함께 — '‘물의 기억’ 5편' (시리즈 구독은 따로 없다, 이웃 알림이 대신한다)
+        userId: f.followerId, type: 'POST_NEW',
+        message: series ? `${name}님이 ‘${series.title}’ ${series.index}편을 올렸어요: ${post.title}` : `${name}님이 새 글을 올렸어요: ${post.title}`,
         linkUrl: `/community/${post.id}`, refKey: `post:${post.id}`,
       })),
     });
@@ -281,7 +292,8 @@ router.get('/', optionalAuth, async (req, res, next) => {
       prisma.post.count({ where }),
     ]);
 
-    res.json({ posts: rows.map((p) => serializeRow(p, viewerId)), total, page, hasMore: page * take < total });
+    const labels = await seriesLabels(prisma, rows);
+    res.json({ posts: rows.map((p) => serializeRow(p, viewerId, labels)), total, page, hasMore: page * take < total });
   } catch (e) { next(e); }
 });
 
@@ -466,17 +478,18 @@ const draftWriteSchema = z.object({
   doc: z.unknown().optional(),
   categoryId: z.number().int().positive().nullable().optional(),
   anonymous: z.boolean().optional(),
+  seriesId: z.number().int().positive().nullable().optional(),
 });
 const draftCreateSchema = draftWriteSchema.extend({ postId: z.number().int().positive().optional() });
 const draftSaveSchema = draftWriteSchema.extend({ baseRev: z.number().int().min(0) });
 
 type DraftRow = {
-  id: number; postId: number | null; title: string; doc: unknown; categoryId: number | null; anonymous: boolean;
+  id: number; postId: number | null; title: string; doc: unknown; categoryId: number | null; anonymous: boolean; seriesId: number | null;
   rev: number; images: string[]; videos: string[]; createdAt: Date; updatedAt: Date;
 };
 type DraftPostInfo = { notice: boolean; pollLocked: boolean };
 const serializeDraft = (d: DraftRow, info: DraftPostInfo = { notice: false, pollLocked: false }) => ({
-  id: d.id, postId: d.postId, title: d.title, doc: d.doc, categoryId: d.categoryId, anonymous: d.anonymous,
+  id: d.id, postId: d.postId, title: d.title, doc: d.doc, categoryId: d.categoryId, anonymous: d.anonymous, seriesId: d.seriesId,
   rev: d.rev, imageCount: d.images.length, videoCount: d.videos.length, createdAt: d.createdAt, updatedAt: d.updatedAt,
   // 고치는 글이 공지면 익명을 고를 수 없다 — 글쓰기 화면이 익명 칸을 끈다
   notice: info.notice,
@@ -500,14 +513,23 @@ async function draftCategoryId(raw: unknown): Promise<number | null> {
   return c ? c.id : null;
 }
 
+/** 작업본에 쓸 시리즈 — 내 시리즈가 아니면 null(오류 대신). 익명과 같이 고를 수 없는 건 올릴 때 본다 */
+async function draftSeriesId(raw: unknown, me: number): Promise<number | null> {
+  if (typeof raw !== 'number') return null;
+  const s = await prisma.postSeries.findUnique({ where: { id: raw }, select: { authorId: true } });
+  return s && s.authorId === me ? raw : null;
+}
+
 /** 받은 작업본 내용을 저장할 값으로 — 느슨하게(모르는 것은 버린다) */
-async function draftData(body: z.infer<typeof draftWriteSchema>) {
+async function draftData(body: z.infer<typeof draftWriteSchema>, me: number) {
   const content = body.doc !== undefined ? await docContent(body.doc, 'draft') : null;
   return {
     title: (body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, POST_DOC_LIMITS.titleChars),
     ...(content ? { doc: content.doc as object, images: content.images, videos: content.videos } : {}),
     categoryId: await draftCategoryId(body.categoryId),
     anonymous: !!body.anonymous,
+    // ⚠️ 시리즈 칸이 없는 옛 화면(배포 사이)이 보낸 저장은 시리즈를 건드리지 않는다 — 고치던 글의 시리즈가 말없이 빠지지 않게
+    ...(body.seriesId !== undefined ? { seriesId: await draftSeriesId(body.seriesId, me) } : {}),
   };
 }
 
@@ -532,20 +554,21 @@ router.post('/drafts', authenticate, validate(draftCreateSchema), async (req, re
       const postId = req.body.postId as number;
       const post = await prisma.post.findUnique({
         where: { id: postId },
-        select: { id: true, authorId: true, title: true, body: true, images: true, videos: true, doc: true, categoryId: true, anonymous: true },
+        select: { id: true, authorId: true, title: true, body: true, images: true, videos: true, doc: true, categoryId: true, anonymous: true, seriesId: true },
       });
       // 남의 글은 404(있는지도 알리지 않는다). 수정은 작성자만 — 예전 규칙 그대로
       if (!post || post.authorId !== me) throw new AppError('글을 찾을 수 없습니다.', 404);
       const info = await draftPostInfo({ postId });
       const found = await prisma.postDraft.findUnique({ where: { postId } });
-      if (found) return res.json(serializeDraft(found, info));
+      // 시리즈는 글 화면의 [시리즈]·시리즈 관리에서도 바뀐다 — 다시 연 고치기 작업본은 **글의 지금 시리즈**를 보인다(옛 값으로 되돌려 올리지 않게)
+      if (found) return res.json(serializeDraft({ ...found, seriesId: post.seriesId }, info));
       const doc = (post.doc as PostDoc | null) ?? legacyToPostDoc(post.body, post.images);
       // 확인하고 만들지 않는다(규칙 46) — 탭 둘에서 동시에 열면(개발 모드는 늘 두 번 연다) 둘째가 unique 에 걸린다.
       // create 로 잡아 처리하면 응답은 맞아도 Prisma 가 오류 로그를 남긴다 → skipDuplicates 로 던지지 않게, 먼저 만든 것을 돌려준다
       const made = await prisma.postDraft.createMany({
         data: [{
           authorId: me, postId, title: post.title, doc: doc as object, images: post.images,
-          videos: post.videos, categoryId: post.categoryId, anonymous: post.anonymous,
+          videos: post.videos, categoryId: post.categoryId, anonymous: post.anonymous, seriesId: post.seriesId,
         }],
         skipDuplicates: true,
       });
@@ -553,7 +576,7 @@ router.post('/drafts', authenticate, validate(draftCreateSchema), async (req, re
       if (!row) throw new AppError('쓰던 글을 만들지 못했어요. 다시 시도해 주세요.', 500);
       return res.status(made.count > 0 ? 201 : 200).json(serializeDraft(row, info));
     }
-    const data = await draftData(req.body);
+    const data = await draftData(req.body, me);
     const created = await withKeyLock(LOCK_NS.postDrafts, me, async (tx) => {
       const n = await tx.postDraft.count({ where: { authorId: me, postId: null } });
       if (n >= DRAFT_MAX) throw new AppError(`쓰던 글이 ${DRAFT_MAX}개예요. 안 쓰는 글을 지운 뒤 새로 써 주세요.`, 400);
@@ -581,7 +604,7 @@ router.put('/drafts/:draftId', authenticate, validate(draftSaveSchema), async (r
     const id = parseInt(req.params.draftId as string);
     const me = req.user!.id;
     if (!Number.isFinite(id)) throw new AppError('쓰던 글을 찾을 수 없습니다.', 404);
-    const data = await draftData(req.body);
+    const data = await draftData(req.body, me);
     const upd = await prisma.postDraft.updateMany({
       where: { id, authorId: me, rev: req.body.baseRev },
       data: { ...data, rev: { increment: 1 } },
@@ -600,6 +623,165 @@ router.delete('/drafts/:draftId', authenticate, async (req, res, next) => {
     const id = parseInt(req.params.draftId as string);
     const del = await prisma.postDraft.deleteMany({ where: { id: Number.isFinite(id) ? id : -1, authorId: req.user!.id } });
     res.json({ ok: true, deleted: del.count > 0 });
+  } catch (e) { next(e); }
+});
+
+// ══ 시리즈 — 글쓴이가 자기 글을 묶는다(2026-12-07, 규칙 94, lib/postSeries.ts) ═════════════
+// ⚠️ **`/:id` 보다 먼저 선언할 것**(탭·작업본과 같은 이유 — 뒤에 두면 `/series` 가 글 id 로 잡혀 404).
+// 탭과 무관 · 익명 글은 넣지 않는다 · 편 번호는 읽을 때 센다 · 지워도 글은 남는다. 넣고 빼고 순서를 바꾸는 건 글쓴이만, 지우기는 관리자도.
+const seriesTitle = z.string().trim().min(1, '시리즈 이름을 입력해 주세요.').max(SERIES_LIMITS.titleChars, `시리즈 이름은 ${SERIES_LIMITS.titleChars}자까지예요.`);
+const seriesDescription = z.string().trim().max(SERIES_LIMITS.descriptionChars, `시리즈 소개는 ${SERIES_LIMITS.descriptionChars}자까지예요.`).nullable().optional();
+const seriesCreateSchema = z.object({ title: seriesTitle, description: seriesDescription });
+const seriesPatchSchema = z.object({ title: seriesTitle.optional(), description: seriesDescription });
+const seriesOrderSchema = z.object({ postIds: z.array(z.number().int().positive()).max(1000) });
+const seriesAddSchema = z.object({ postIds: z.array(z.number().int().positive()).min(1).max(SERIES_LIMITS.addAtOnce) });
+const seriesDup = () => new AppError('같은 이름의 시리즈가 이미 있어요.', 409);
+
+// 내 시리즈 — 글쓰기·[시리즈] 창이 고르는 목록(최근에 넣고 뺀 것부터). 글이 다 빠진 시리즈도 여기엔 나온다
+router.get('/series/mine', authenticate, async (req, res, next) => {
+  try {
+    const rows = await prisma.postSeries.findMany({
+      where: { authorId: req.user!.id },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, title: true, description: true, updatedAt: true, _count: { select: { posts: { where: SERIES_VISIBLE } } } },
+    });
+    res.json(rows.map((s) => ({ id: s.id, title: s.title, description: s.description, count: s._count.posts, updatedAt: s.updatedAt })));
+  } catch (e) { next(e); }
+});
+
+router.post('/series', authenticate, validate(seriesCreateSchema), async (req, res, next) => {
+  try {
+    const s = await createSeries(req.user!.id, req.body.title, req.body.description || null);
+    res.status(201).json({ id: s.id, title: s.title, description: s.description, count: 0, updatedAt: s.updatedAt });
+  } catch (e: any) {
+    if (e?.code === 'P2002') return next(seriesDup());
+    next(e);
+  }
+});
+
+// 시리즈 페이지 — 누구나. 글이 하나도 없으면 주인·관리자 말고는 404(빈 껍데기를 공개하지 않는다)
+router.get('/series/:seriesId', optionalAuth, async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.seriesId as string);
+    const viewerId = req.user?.id;
+    const s = Number.isFinite(id) ? await prisma.postSeries.findUnique({
+      where: { id },
+      select: {
+        id: true, title: true, description: true, createdAt: true, updatedAt: true, authorId: true, author: authorSelect,
+        posts: { where: SERIES_VISIBLE, orderBy: [...SERIES_POST_ORDER], select: rowSelect },
+      },
+    }) : null;
+    const mine = !!s && viewerId === s.authorId;
+    if (!s || (s.posts.length === 0 && !mine && req.user?.role !== 'ADMIN')) throw new AppError('시리즈를 찾을 수 없어요.', 404);
+    const labels = await seriesLabels(prisma, s.posts);
+    const posts = s.posts.map((p) => serializeRow(p, viewerId, labels));
+    const profiles = await authorProfiles([s.author]);
+    res.json({
+      id: s.id, title: s.title, description: s.description, createdAt: s.createdAt, updatedAt: s.updatedAt,
+      count: posts.length,
+      // 표지는 따로 고르지 않는다 — 앞 편부터 훑어 처음 나오는 사진(첫 편이 글뿐이어도 표지가 비지 않게)
+      cover: posts.find((p) => p.cover)?.cover ?? null,
+      firstAt: posts.length ? posts.reduce((a, p) => (p.createdAt < a ? p.createdAt : a), posts[0].createdAt) : null,
+      lastAt: posts.length ? posts.reduce((a, p) => (p.createdAt > a ? p.createdAt : a), posts[0].createdAt) : null,
+      author: { ...serializeAuthor(false, s.author, viewerId), ...(profiles[s.author.id] ?? { homepage: null, intro: null }) },
+      mine,
+      posts,
+    });
+  } catch (e) { next(e); }
+});
+
+/** 주인만 — 관리 라우트 공통 */
+async function seriesForOwner(req: { params: Record<string, unknown>; user?: { id: number } }) {
+  return ownSeries(prisma, req.params.seriesId, req.user!.id);
+}
+
+router.patch('/series/:seriesId', authenticate, validate(seriesPatchSchema), async (req, res, next) => {
+  try {
+    const s = await seriesForOwner(req);
+    const data: { title?: string; description?: string | null } = {};
+    if (req.body.title !== undefined) data.title = req.body.title;
+    if (req.body.description !== undefined) data.description = req.body.description || null;
+    const u = await prisma.postSeries.update({ where: { id: s.id }, data });
+    res.json({ id: u.id, title: u.title, description: u.description, updatedAt: u.updatedAt });
+  } catch (e: any) {
+    if (e?.code === 'P2002') return next(seriesDup());
+    next(e);
+  }
+});
+
+// 순서 — 시리즈의 글 **전부**를 새 순서로(다르면 409 — 다른 곳에서 넣거나 뺐다)
+router.put('/series/:seriesId/order', authenticate, validate(seriesOrderSchema), async (req, res, next) => {
+  try {
+    const s = await seriesForOwner(req);
+    await reorderSeries(s.id, req.body.postIds);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// [내 글 넣기] — 내 실명 글 여러 개를 맨 끝에(쓴 순서대로). 다른 시리즈에 있던 글은 옮겨진다
+router.post('/series/:seriesId/posts', authenticate, validate(seriesAddSchema), async (req, res, next) => {
+  try {
+    const me = req.user!.id;
+    const s = await seriesForOwner(req);
+    const ids = [...new Set(req.body.postIds as number[])];
+    const posts = await prisma.post.findMany({ where: { id: { in: ids } }, select: { id: true, authorId: true, anonymous: true, createdAt: true } });
+    if (posts.length !== ids.length || posts.some((p) => p.authorId !== me)) throw new AppError('내 글만 넣을 수 있어요.', 403);
+    if (posts.some((p) => p.anonymous)) throw new AppError('익명 글은 시리즈에 넣을 수 없어요.', 400);
+    posts.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id);
+    const added = await appendToSeries(s.id, me, posts.map((p) => p.id));
+    const count = await prisma.post.count({ where: { seriesId: s.id, ...SERIES_VISIBLE } });
+    res.json({ added, count });
+  } catch (e) { next(e); }
+});
+
+router.delete('/series/:seriesId/posts/:postId', authenticate, async (req, res, next) => {
+  try {
+    const s = await seriesForOwner(req);
+    const postId = parseInt(req.params.postId as string);
+    const removed = Number.isFinite(postId) ? await removeFromSeries(prisma, postId, s.id) : 0;
+    if (removed) await prisma.postSeries.update({ where: { id: s.id }, data: { updatedAt: new Date() } });
+    res.json({ ok: true, removed: removed > 0 });
+  } catch (e) { next(e); }
+});
+
+// [내 글 넣기] 후보 — 내 실명 글 중 이 시리즈에 없는 것(최신순 · 제목 검색). 다른 시리즈에 있으면 그 이름을 함께
+router.get('/series/:seriesId/candidates', authenticate, async (req, res, next) => {
+  try {
+    const me = req.user!.id;
+    const s = await seriesForOwner(req);
+    const q = String(req.query.q ?? '').trim().slice(0, 60);
+    const rows = await prisma.post.findMany({
+      where: {
+        authorId: me, anonymous: false,
+        OR: [{ seriesId: null }, { seriesId: { not: s.id } }],
+        ...(q ? { title: { contains: q, mode: 'insensitive' as const } } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 60,
+      select: { id: true, title: true, images: true, createdAt: true, anonymous: true, seriesId: true, category: { select: { name: true } } },
+    });
+    const labels = await seriesLabels(prisma, rows);
+    res.json(rows.map((p) => ({
+      id: p.id, title: p.title, thumbnail: p.images[0] ?? null, createdAt: p.createdAt,
+      category: p.category ? { name: p.category.name } : null,
+      series: labels.get(p.id) ?? null,
+    })));
+  } catch (e) { next(e); }
+});
+
+// 시리즈 지우기 — 주인 · 관리자. 글은 남는다(시리즈에서만 빠진다)
+router.delete('/series/:seriesId', authenticate, async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.seriesId as string);
+    const s = Number.isFinite(id) ? await prisma.postSeries.findUnique({ where: { id }, select: { id: true, authorId: true } }) : null;
+    if (!s) throw new AppError('시리즈를 찾을 수 없어요.', 404);
+    if (s.authorId !== req.user!.id && req.user!.role !== 'ADMIN') throw new AppError('시리즈를 지울 권한이 없어요.', 403);
+    const released = await prisma.$transaction(async (tx) => {
+      const r = await tx.post.updateMany({ where: { seriesId: s.id }, data: { seriesId: null, seriesOrder: null } });
+      await tx.postSeries.delete({ where: { id: s.id } });
+      return r.count;
+    });
+    res.json({ ok: true, released });
   } catch (e) { next(e); }
 });
 
@@ -645,6 +827,20 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       ...post.comments.filter((c) => !c.anonymous && !c.deletedAt).map((c) => c.author),
     ];
     const pollDef = asPollDef(post.poll);
+    // 시리즈 — 목차(제목만)·몇 편·앞뒤 편. 익명 글은 시리즈에 넣지 않지만 혹시 섞여도 보이지 않게
+    const seriesRow = post.seriesId && !post.anonymous
+      ? await prisma.postSeries.findUnique({
+        where: { id: post.seriesId },
+        select: { id: true, title: true, posts: { where: SERIES_VISIBLE, orderBy: [...SERIES_POST_ORDER], select: { id: true, title: true, createdAt: true } } },
+      })
+      : null;
+    const seriesAt = seriesRow ? seriesRow.posts.findIndex((p) => p.id === post.id) : -1;
+    const series = seriesRow && seriesAt >= 0 ? {
+      id: seriesRow.id, title: seriesRow.title, index: seriesAt + 1, count: seriesRow.posts.length,
+      posts: seriesRow.posts,
+      prev: seriesRow.posts[seriesAt - 1] ?? null,
+      next: seriesRow.posts[seriesAt + 1] ?? null,
+    } : null;
     const [profiles, related, poll] = await Promise.all([
       authorProfiles(named),
       prisma.post.findMany({
@@ -655,6 +851,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       pollDef ? pollView(prisma, id, pollDef, viewerId != null ? { id: viewerId, isAuthor, isAdmin: req.user?.role === 'ADMIN' } : null) : Promise.resolve(null),
     ]);
     const empty = { homepage: null, intro: null };
+    const relatedLabels = await seriesLabels(prisma, related);
 
     res.json({
       id: post.id, title: post.title, body: post.body, images: post.images,
@@ -666,7 +863,8 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       createdAt: post.createdAt, updatedAt: post.updatedAt,
       liked,
       author: { ...serializeAuthor(post.anonymous, post.author, viewerId), ...(post.anonymous ? empty : profiles[post.author.id] ?? empty) },
-      related: related.map((p) => serializeRow(p, viewerId)),
+      related: related.map((p) => serializeRow(p, viewerId, relatedLabels)),
+      series,
       comments: threadComments(post.comments, viewerId),
       /** 실명인 글쓴이·댓글 쓴 사람의 홈페이지·한 줄 소개(user id → ) — 이름을 누르면 뜨는 프로필 카드 */
       profiles,
@@ -689,6 +887,9 @@ router.post('/', authenticate, validate(createSchema), async (req, res, next) =>
     const tab = await resolveWritableTab(prisma, req.body.categoryId, { id: me.id, role: me.role });
     // 공지는 익명일 수 없다(조용히 실명) · 익명을 막은 탭에 익명이면 400(말없이 실명으로 바꾸면 이름이 드러난다)
     const anon = resolveAnonymous(tab, notice, !!req.body.anonymous);
+    // 시리즈 — 내 것만 · 익명이면 400(시리즈엔 이름이 붙는다). 글을 만들기 **전에** 본다(만들고 나서 막히면 글만 남는다)
+    const series = req.body.seriesId != null ? await ownSeries(prisma, req.body.seriesId, me.id) : null;
+    if (series && anon) throw new AppError('익명 글은 시리즈에 넣을 수 없어요.', 400);
 
     let content: { body: string; images: string[]; videos: string[]; poll: ReturnType<typeof asPollDef>; doc: PostDoc | null; excerpt: string | null };
     if (req.body.doc !== undefined) {
@@ -708,6 +909,12 @@ router.post('/', authenticate, validate(createSchema), async (req, res, next) =>
       },
       include: { author: authorSelect },
     });
+    // 시리즈 맨 끝 편으로
+    let seriesNote: { title: string; index: number } | null = null;
+    if (series) {
+      await appendToSeries(series.id, me.id, [post.id]);
+      seriesNote = { title: series.title, index: await prisma.post.count({ where: { seriesId: series.id, ...SERIES_VISIBLE } }) };
+    }
     // 이 글을 쓰던 작업본은 지운다(내 새 글 작업본만)
     if (req.body.draftId) {
       await prisma.postDraft.deleteMany({ where: { id: req.body.draftId, authorId: me.id, postId: null } });
@@ -726,7 +933,7 @@ router.post('/', authenticate, validate(createSchema), async (req, res, next) =>
       }
     } catch { /* 글은 이미 저장됐다 */ }
     // 필진 탭의 실명 글은 이웃에게 알린다(처음 올릴 때 한 번 — 고쳐 올려도 다시 안 간다)
-    if (!anon && tab && asWritePolicy(tab.writePolicy) === 'writers') await notifyFollowersOfNewPost(post, post.author);
+    if (!anon && tab && asWritePolicy(tab.writePolicy) === 'writers') await notifyFollowersOfNewPost(post, post.author, seriesNote);
     maybePrune();
     res.status(201).json({ id: post.id, author: serializeAuthor(post.anonymous, post.author, me.id) });
   } catch (e) { next(e); }
@@ -815,6 +1022,34 @@ router.patch('/:id/category', authenticate, async (req, res, next) => {
 });
 
 
+// ── 글 하나를 시리즈에 넣기·옮기기·빼기 (글쓴이만, 2026-12-07) — 글 화면의 [시리즈] 단추 ──
+// 이미 올린 글을 나중에 묶을 수 있어야 한다(사용자: "시리즈 지정 안 한 것도 추후 추가/제거하기 쉽게"). 고치기 화면을 거치지 않는다.
+router.patch('/:id/series', authenticate, async (req, res, next) => {
+  try {
+    const id = parseInt(req.params.id as string);
+    if (!Number.isFinite(id)) throw new AppError('글을 찾을 수 없습니다.', 404);
+    const me = req.user!.id;
+    const post = await prisma.post.findUnique({ where: { id }, select: { authorId: true, anonymous: true, seriesId: true } });
+    if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
+    if (post.authorId !== me) throw new AppError('내 글만 시리즈에 넣고 뺄 수 있어요.', 403);
+    const raw = req.body?.seriesId;
+    if (raw !== null && typeof raw !== 'number') throw new AppError('시리즈를 골라 주세요.', 400);
+    if (raw === null) {
+      if (post.seriesId != null) {
+        await removeFromSeries(prisma, id, post.seriesId);
+        await prisma.postSeries.update({ where: { id: post.seriesId }, data: { updatedAt: new Date() } });
+      }
+    } else if (raw !== post.seriesId) {
+      if (post.anonymous) throw new AppError('익명 글은 시리즈에 넣을 수 없어요.', 400);
+      const s = await ownSeries(prisma, raw, me);
+      await appendToSeries(s.id, me, [id]);
+    }
+    const now = await prisma.post.findUnique({ where: { id }, select: { id: true, seriesId: true, anonymous: true } });
+    const label = now ? (await seriesLabels(prisma, [now])).get(id) ?? null : null;
+    res.json({ series: label });
+  } catch (e) { next(e); }
+});
+
 // ── 수정 (작성자만) ──
 // ⚠️ 수정은 **전용 스키마** — `createSchema` 는 `anonymous` 를 `.default(false)` 로 채우므로 클라이언트가 그 필드를 생략하면
 //    익명 글이 **영구히 벗겨졌다**(옛 번들·직접 호출 하나면 작성자 신원 노출, 2026-09-19 수정). 보낸 것만 반영한다.
@@ -825,6 +1060,8 @@ const updateSchema = z.object({
   doc: z.unknown().optional(),
   anonymous: z.boolean().optional(),
   categoryId: z.number().int().positive().nullable().optional(),
+  /** 시리즈 — 안 보내면 그대로(옛 화면). null 이면 뺀다 · 다른 시리즈면 그 시리즈 맨 끝으로 */
+  seriesId: z.number().int().positive().nullable().optional(),
 });
 router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next) => {
   try {
@@ -833,7 +1070,7 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
     const me = req.user!;
     const post = await prisma.post.findUnique({
       where: { id },
-      select: { authorId: true, notice: true, anonymous: true, images: true, videos: true, poll: true, categoryId: true, doc: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
+      select: { authorId: true, notice: true, anonymous: true, images: true, videos: true, poll: true, categoryId: true, doc: true, seriesId: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
     });
     if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
     if (post.authorId !== me.id) {
@@ -851,6 +1088,11 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
     const anonymous = !moving && wantAnon === post.anonymous
       ? (post.notice ? false : post.anonymous)
       : resolveAnonymous(tab, post.notice, wantAnon);
+    // 시리즈 — 고친 결과가 익명인데 시리즈에 넣겠다면 400. 시리즈 칸을 안 보낸 옛 화면이 익명으로 바꾸면 시리즈에서 뺀다
+    //   (익명 글이 이름 붙은 시리즈에 남으면 누가 썼는지 드러난다). 남의 시리즈는 403 — 글을 고치기 **전에** 본다
+    const wantSeries: number | null = req.body.seriesId !== undefined ? (req.body.seriesId ?? null) : (anonymous ? null : post.seriesId);
+    if (wantSeries != null && anonymous) throw new AppError('익명 글은 시리즈에 넣을 수 없어요.', 400);
+    const moveTo = wantSeries != null && wantSeries !== post.seriesId ? await ownSeries(prisma, wantSeries, me.id) : null;
 
     let content: { body: string; images?: string[]; videos?: string[]; poll?: ReturnType<typeof asPollDef>; doc?: PostDoc; excerpt?: string };
     if (req.body.doc !== undefined) {
@@ -885,6 +1127,8 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
       },
       include: { author: authorSelect, category: true },
     });
+    if (moveTo) await appendToSeries(moveTo.id, me.id, [id]);
+    else if (wantSeries == null && post.seriesId != null) await removeFromSeries(prisma, id, post.seriesId);
     // 고친 글의 작업본은 지운다(올렸으니 끝)
     await prisma.postDraft.deleteMany({ where: { postId: id } });
     // 투표를 뺐거나 보기가 바뀌었으면(표가 없을 때만 바뀐다) 남은 표를 지운다

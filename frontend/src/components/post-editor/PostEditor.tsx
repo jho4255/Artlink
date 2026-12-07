@@ -6,7 +6,7 @@ import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
 import {
-  ArrowLeft, Bold, Check, ChevronDown, CloudOff, Eye, Heading2, Heading3, Highlighter, ImagePlus, Italic, Lightbulb, Link2, ListChecks, Loader2,
+  ArrowLeft, Bold, Check, ChevronDown, CloudOff, Eye, Heading2, Heading3, Highlighter, ImagePlus, Italic, Layers, Lightbulb, Link2, ListChecks, Loader2,
   Minus, MoreHorizontal, Plus, Quote, Strikethrough, TextQuote, Underline, Video,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -34,6 +34,8 @@ import { insertPhotos, insertVideos, photoRoom, reconcileUploads, replaceFigure,
 import { backupKey, clearBackup, contentSig, moveBackup, readBackup, writeBackup, type PostBackup } from './postBackup';
 import PostBody from '@/components/post/PostBody';
 import PollDialog from './PollDialog';
+import SeriesDialog from '@/components/post/SeriesDialog';
+import { seriesKeys, type MySeries } from '@/lib/postSeries';
 import { roleLabel } from '@/lib/utils';
 import { pastedFiles } from '@/lib/pasteKind';
 
@@ -55,20 +57,24 @@ interface Tab {
 interface DraftDto {
   id: number; postId: number | null; title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean;
   rev: number; updatedAt: string; notice?: boolean; pollLocked?: boolean;
+  /** 시리즈(2026-12-07, 규칙 94) — 고치는 글이면 서버가 글의 지금 시리즈를 싣는다 */
+  seriesId?: number | null;
 }
 interface Initial {
   draftId: number | null; postId: number | null; rev: number; updatedAt: string | null;
   title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean; notice: boolean;
   /** 고치는 글의 투표에 이미 표가 있다(그 투표의 질문·보기는 잠근다) */
   pollLocked: boolean;
+  seriesId: number | null;
 }
-interface Payload { title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean }
+interface Payload { title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean; seriesId: number | null }
 
 const NET = { skipAuthLogout: true, timeout: 20_000 } as const;
 const toId = (v: string | null | undefined) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 const fromDraft = (d: DraftDto): Initial => ({
   draftId: d.id, postId: d.postId, rev: d.rev, updatedAt: d.updatedAt, title: d.title ?? '', doc: d.doc ?? emptyPostDoc(),
   categoryId: d.categoryId, anonymous: !!d.anonymous, notice: !!d.notice, pollLocked: !!d.pollLocked,
+  seriesId: d.anonymous ? null : d.seriesId ?? null,
 });
 
 const CropDialog = lazy(() => import('./CropDialog'));
@@ -110,7 +116,7 @@ export default function PostEditorScreen({ postId }: { postId: number | null }) 
             if (alive) { setTarget(null); setParams((p) => { p.delete('draft'); return p; }, { replace: true }); }
           }
         } else if (alive) {
-          setInitial({ draftId: null, postId: null, rev: 0, updatedAt: null, title: '', doc: emptyPostDoc(), categoryId: null, anonymous: false, notice: false, pollLocked: false });
+          setInitial({ draftId: null, postId: null, rev: 0, updatedAt: null, title: '', doc: emptyPostDoc(), categoryId: null, anonymous: false, notice: false, pollLocked: false, seriesId: null });
         }
       } catch (e: unknown) {
         const r = (e as { response?: { status?: number; data?: { error?: string } } })?.response;
@@ -202,6 +208,9 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   const [title, setTitle] = useState(initial.title);
   const [categoryId, setCategoryId] = useState<number | null>(initial.categoryId);
   const [anonymous, setAnonymous] = useState(initial.anonymous);
+  // 시리즈 — 익명과 함께 고를 수 없다(시리즈엔 글쓴이 이름이 붙는다). 고치는 글은 여기서 바꿨을 때만 올릴 때 보낸다(`seriesTouched`)
+  const [seriesId, setSeriesId] = useState<number | null>(initial.seriesId);
+  const [seriesOpen, setSeriesOpen] = useState(false);
   const [notice, setNotice] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [save, setSave] = useState<AutosaveState>({ status: initial.draftId ? 'saved' : 'idle', savedAt: initial.updatedAt ? Date.parse(initial.updatedAt) : null, failures: 0 });
@@ -229,6 +238,8 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   const titleRef = useRef(title);
   const catRef = useRef(categoryId);
   const anonRef = useRef(anonymous);
+  const seriesRef = useRef(seriesId);
+  const seriesTouched = useRef(false);
   const lastErrorRef = useRef<string | null>(null);
   const controller = useRef<AutosaveController<Payload> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -241,11 +252,19 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   const backupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pastedImgs = useRef(0);
   const editorRef = useRef<Editor | null>(null);
-  useEffect(() => { titleRef.current = title; catRef.current = categoryId; anonRef.current = anonymous; });
+  useEffect(() => { titleRef.current = title; catRef.current = categoryId; anonRef.current = anonymous; seriesRef.current = seriesId; });
 
   const tab = tabs.find((t) => t.id === categoryId) ?? null;
   const anonAllowed = !initial.notice && !notice && (tab ? tab.allowAnonymous !== false : true);
   const writable = tabs.filter((t) => t.canWrite || t.id === initial.categoryId);
+  // 고른 시리즈 이름 — 작업본엔 번호만 있다. 내 시리즈 목록은 고르기 창과 같은 캐시
+  const { data: mySeries } = useQuery<MySeries[]>({
+    queryKey: seriesKeys.mine,
+    queryFn: () => api.get('/community/series/mine', NET).then((r) => r.data),
+    enabled: seriesId != null,
+    staleTime: 60_000,
+  });
+  const seriesTitle = mySeries?.find((x) => x.id === seriesId)?.title ?? null;
 
   /* ── 저장할 내용 ── */
   const payloadNow = useCallback((): Payload | null => {
@@ -256,6 +275,7 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
       doc: savableDoc(ed.getJSON() as PostDoc),
       categoryId: catRef.current,
       anonymous: anonRef.current,
+      seriesId: seriesRef.current,
     };
   }, []);
 
@@ -473,7 +493,7 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   }, [editor]);
 
   // 제목·탭·익명이 바뀌어도 저장 대상
-  useEffect(() => { if (editor) scheduleChange(); }, [title, categoryId, anonymous, editor, scheduleChange]);
+  useEffect(() => { if (editor) scheduleChange(); }, [title, categoryId, anonymous, seriesId, editor, scheduleChange]);
 
   // 올라간 사진을 문서에 채운다 · 되살아난 노드 정리
   useEffect(() => {
@@ -590,9 +610,9 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
     try {
       const { data } = await api.get<DraftDto>(`/community/drafts/${draftIdRef.current}`, NET);
       editorRef.current?.commands.setContent(data.doc, { emitUpdate: false });
-      setTitle(data.title); setCategoryId(data.categoryId); setAnonymous(!!data.anonymous);
+      setTitle(data.title); setCategoryId(data.categoryId); setAnonymous(!!data.anonymous); setSeriesId(data.seriesId ?? null);
       revRef.current = data.rev;
-      titleRef.current = data.title; catRef.current = data.categoryId; anonRef.current = !!data.anonymous;
+      titleRef.current = data.title; catRef.current = data.categoryId; anonRef.current = !!data.anonymous; seriesRef.current = data.seriesId ?? null;
       const p = payloadNow();
       if (p) c.markSaved(contentSig(p), Date.parse(data.updatedAt));
       clearBackup(keyRef.current);
@@ -608,6 +628,7 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
     if (!ed) return;
     ed.commands.setContent(b.doc);
     setTitle(b.title); setCategoryId(b.categoryId); setAnonymous(b.anonymous);
+    if (b.seriesId !== undefined) { setSeriesId(b.anonymous ? null : b.seriesId); seriesTouched.current = true; }
     setBackupOffer(null);
     setPristine(false);
     scheduleChange();
@@ -666,7 +687,10 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
     setPublishing(true);
     c?.pause();
     try {
-      const body = { title: t, doc, categoryId: catRef.current, anonymous: anonAllowed ? anonRef.current : false };
+      const anon = anonAllowed ? anonRef.current : false;
+      // 익명이면 시리즈는 없다 — 고치는 글은 여기서 시리즈를 바꿨을 때만 보낸다(글 화면·시리즈 관리에서 바꾼 것을 옛 값으로 덮지 않게)
+      const series = anon ? null : seriesRef.current;
+      const body = { title: t, doc, categoryId: catRef.current, anonymous: anon, ...(!postId || seriesTouched.current ? { seriesId: series } : {}) };
       let id = postId;
       if (postId) {
         await api.patch(`/community/${postId}`, body, { ...NET, timeout: 30_000 });
@@ -682,6 +706,7 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
       qc.invalidateQueries({ queryKey: ['community'] });
       qc.invalidateQueries({ queryKey: ['community-popular'] });
       qc.invalidateQueries({ queryKey: ['community-tabs'] });
+      qc.invalidateQueries({ queryKey: ['community-series'] });
       // 새 글은 글 화면 맨 위의 "글을 올렸어요 [공유]" 줄이 알린다 — 알림까지 띄우면 같은 말이 겹쳐 그 줄을 덮는다(휴대폰)
       if (postId) toast.success('고쳤어요.');
       navigate(`/community/${id}`, { replace: true, state: postId ? undefined : { justPublished: true } });
@@ -851,9 +876,21 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
               </label>
               <label className={`inline-flex min-h-9 items-center gap-2 text-[14px] ${anonAllowed ? 'cursor-pointer text-gray-700' : 'cursor-not-allowed text-gray-400'}`}
                 onClick={(e) => { if (!anonAllowed) { e.preventDefault(); toast(initial.notice || notice ? '공지는 익명으로 쓸 수 없어요.' : `‘${tab?.name}’ 탭은 실명으로 써요.`, { id: 'anon' }); } }}>
-                <input type="checkbox" checked={anonAllowed && anonymous} disabled={!anonAllowed} onChange={(e) => setAnonymous(e.target.checked)} className="h-4 w-4 accent-gray-900" />
+                <input type="checkbox" checked={anonAllowed && anonymous} disabled={!anonAllowed}
+                  onChange={(e) => {
+                    setAnonymous(e.target.checked);
+                    if (e.target.checked && seriesId != null) { setSeriesId(null); seriesTouched.current = true; toast('익명 글은 시리즈에 넣지 않아요.', { id: 'anon-series' }); }
+                  }}
+                  className="h-4 w-4 accent-gray-900" />
                 익명으로 쓰기
               </label>
+              <button type="button" data-series-picker aria-haspopup="dialog"
+                onClick={() => { if (anonAllowed && anonymous) { toast('익명 글은 시리즈에 넣지 않아요.', { id: 'anon-series' }); return; } setSeriesOpen(true); }}
+                className={`inline-flex min-h-9 max-w-full items-center gap-1.5 text-[14px] ${anonAllowed && anonymous ? 'text-gray-400' : seriesId != null ? 'font-medium text-gray-900' : 'text-gray-700'}`}>
+                <Layers size={15} className="shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate">{seriesId != null && !(anonAllowed && anonymous) ? (seriesTitle ?? '시리즈') : '시리즈'}</span>
+                <ChevronDown size={14} className="shrink-0 text-gray-500" aria-hidden="true" />
+              </button>
               {isAdmin && !postId && (
                 <>
                   <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-[14px] text-gray-700">
@@ -1029,6 +1066,16 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
         </EditorDialog>
       )}
 
+      {seriesOpen && (
+        <SeriesDialog
+          current={seriesId}
+          memberOf={postId ? initial.seriesId : null}
+          subtitle={title.trim() || undefined}
+          applyLabel="확인"
+          onClose={() => setSeriesOpen(false)}
+          onApply={(sid) => { setSeriesId(sid); seriesTouched.current = true; setSeriesOpen(false); }}
+        />
+      )}
       {preview && (
         <PreviewOverlay
           doc={preview.doc}

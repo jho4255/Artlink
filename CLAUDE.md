@@ -26,7 +26,7 @@ ArtLink — 갤러리-아티스트 매칭 모바일웹 플랫폼 (PWA). 3가지 
 | `.claude/rules/homepage.md` | 작가·갤러리 홈페이지 · 편집 화면 | 31, 49, 50, 51, 56, 60, 71, 72, 82 |
 | `.claude/rules/home-and-lists.md` | 홈 · 작가 탭 · 목록/상세 · 등록 화면 · 배너 · 소개 팝업 | 48, 73, 83, 84 · '갤러리 리뷰에서' · '[작가] 탭' · '홈 레이아웃' |
 | `.claude/rules/chat.md` | ArtTalk(대화) | 33, 87 · '대화 — 갠톡' |
-| `.claude/rules/community-story.md` | 커뮤니티 · ArtStory · 멘션 · 이웃 | 80, 81 · '커뮤니티 · 소셜' · '@멘션 · 하이라이트' · '커뮤니티 (1단계' |
+| `.claude/rules/community-story.md` | 커뮤니티 · ArtStory · 멘션 · 이웃 · 시리즈 | 80, 81, 94 · '커뮤니티 · 소셜' · '@멘션 · 하이라이트' · '커뮤니티 (1단계' |
 | `.claude/rules/admin.md` | 관리자 화면 · 통계 · 1:1 문의 알림 | 58, 64, 78, 89 |
 | `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드 앱 · 카카오 | 52, 66, 79, 86 |
 | `.claude/rules/images.md` | 업로드 이미지 · 썸네일 | 21b, 55 |

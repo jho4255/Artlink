@@ -13,6 +13,8 @@
  * 등록 검증(postDoc publish 모드)·썸네일(t240·t800·t1280)·사진 기록이 화면에서 올릴 때와 같은 길을 탄다.
  * 그래서 **백엔드가 같은 DB 로 떠 있어야 한다**(첫 탭을 만든 뒤 API 로 보이는지 확인하고, 안 보이면 되돌리고 멈춘다).
  * 날짜·조회수·댓글·좋아요는 DB 에 바로 쓴다(지난 3주에 걸쳐 쓴 것처럼).
+ * 시리즈(2026-12-07, 규칙 94)도 실제 API 로 만든다(POST /community/series · 글 올릴 때 seriesId) — 한지우 셋(연작 4편+쓰던 글 · 탭을 넘나드는 2편 · 빈 시리즈) ·
+ * 도하린 2편 · 오세린 2편 · 서도윤 9편(긴 시리즈 — 글 화면 목차가 접힌다). 한지우의 '작품 사진…' 글은 일부러 시리즈 밖(나중에 넣어 보기).
  *
  *   cd backend && DATABASE_URL=<로컬 DB 주소> npx tsx scripts/seed-community-demo.ts           # 채우기
  *   cd backend && DATABASE_URL=<로컬 DB 주소> npx tsx scripts/seed-community-demo.ts --clean   # 지우기
@@ -157,12 +159,83 @@ interface PostSpec {
   votes?: [string, number | number[]][];
   /** 투표를 이미 마감한 것으로 */
   pollClosed?: boolean;
+  /** 시리즈 key(SERIES) — 올릴 때 그 시리즈 맨 끝에 붙는다(오래된 글부터 올리므로 편 번호 = 쓴 순서) */
+  series?: string;
 }
 
+// ── 시리즈(2026-12-07, 규칙 94) — 글쓴이가 자기 글을 묶는다. 탭과 무관 ──
+const SERIES: { key: string; author: string; title: string; description: string | null }[] = [
+  { key: 'han-water', author: 'han', title: '물의 기억 — 연작 노트', description: '수채 연작 〈물의 기억〉 여섯 점을 만드는 두 달 동안의 기록. 종이, 물, 기다리는 시간에 대해.' },
+  { key: 'han-first', author: 'han', title: '처음 여는 개인전', description: '첫 개인전을 준비하며 고쳐 쓰고 옮기고 다시 건 것들.' },
+  // 빈 시리즈 — 한지우만 본다(글쓰기·[시리즈] 창의 고르는 목록). 남에게는 404
+  { key: 'han-photo', author: 'han', title: '사진 찍기 연습', description: null },
+  { key: 'do-diary', author: 'do', title: '목판 일기', description: '한 장을 찍기 위해 깎는 날들의 기록.' },
+  { key: 'oh-found', author: 'oh', title: '버려진 것들로', description: '재개발 현장에서 주워 온 창틀로 그림을 만드는 과정.' },
+  { key: 'seo-walk', author: 'seo', title: '전시장 산책', description: '한 달에 두어 번, 작은 전시장을 걸으며 적은 것들. 전시 이름은 적지 않습니다 — 기억에 남은 장면만.' },
+];
+
 const POSTS: PostSpec[] = [
+  // ── 시리즈 글(2026-12-07) — 기존 글과 함께 묶인다 ──
+  {
+    key: 'han-rule', tab: 'worklog', author: 'han', title: '마르기 전에 멈추는 것', daysAgo: 21.2, views: 812, likes: 8, series: 'han-water',
+    doc: [
+      P('새 연작을 시작하며 규칙을 하나 정했다 — ', { t: '물이 다 마르기 전에 붓을 뗀다', b: true }, '. 여섯 점을 같은 크기로 나란히 놓고, 두 달 동안 이 규칙 하나만 지켜 보려고 한다.'),
+      FIG('art:water-memory', 'wide', '연작의 첫 장. 아직 제목이 없던 때.'),
+      H2('규칙이 필요했던 이유'),
+      P('지난 몇 해 동안 그림이 점점 무거워졌다. 마음에 안 드는 자리를 덮고, 또 덮었다. 덮을수록 처음의 물기가 사라졌다. 마르기 전에 멈추면 고칠 수가 없다. 고칠 수 없으니 처음부터 조심하게 된다.'),
+      QUOTE('고칠 수 없다는 것이 오히려 그림을 가볍게 한다.', true),
+      P('앞으로 여섯 점을 끝낼 때까지 이 시리즈에 기록을 남긴다. 실패한 장도 같이 올릴 생각이다.'),
+    ],
+    comments: [['seo', '연작 기록 시작하시는군요. 따라 읽을게요.'], ['han', '네, 끝까지 써 볼게요!', false, 0], ['kim', '실패한 장도 올리신다니 기대돼요.']],
+  },
+  {
+    key: 'han-six', tab: 'worklog', author: 'han', title: '여섯 점을 나란히 걸어 보기', daysAgo: 1.1, views: 96, likes: 3, series: 'han-water',
+    doc: [
+      P('벽 하나에 여섯 점을 모두 걸었다. 따로 볼 때는 몰랐던 것이 나란히 놓이자 보이기 시작했다.'),
+      GAL(['art:water-memory', 'art:dawn-window', 'art:blue-wall', 'art:quiet-afternoon'], 'grid', '작업실 북쪽 벽에 건 순서 그대로'),
+      H2('빼야 할 한 점'),
+      P('여섯 점 가운데 한 점만 물기가 없다. 마르기 전에 멈추지 못하고 한 번 더 덮은 그림이다. 나란히 걸어 두니 그 한 점만 다른 시간에 그린 것처럼 보인다. 전시에서는 빼기로 했다.'),
+      P('다음 편에서는 걸 순서를 정한 이야기를 적는다.'),
+    ],
+    comments: [['do', '한 점만 다른 시간이라는 말이 딱 맞네요.']],
+  },
+  {
+    key: 'do-wood', tab: 'worklog', author: 'do', title: '나무를 고르는 날', daysAgo: 16.4, views: 143, likes: 3, series: 'do-diary',
+    doc: [
+      P('목판은 나무를 고르는 데서 시작한다. 같은 벚나무라도 판마다 결이 다르고, 결이 그림의 절반을 정한다.'),
+      H2('고를 때 보는 것'),
+      UL('옹이가 화면 가운데에 오지 않는가', '결이 한 방향으로 곧게 흐르는가', ['손바닥으로 쓸었을 때 ', { t: '걸리는 데가 없는가', b: true }]),
+      FIG('art:red-hill', 'text', '이번에 고른 판에 옮길 밑그림'),
+      P('오늘은 판 세 장 가운데 하나를 골랐다. 나머지 둘은 결이 언덕 윤곽과 엇갈려서 내려놓았다. 내일부터 밑그림을 옮긴다.'),
+    ],
+  },
+  {
+    key: 'oh-wall', tab: 'worklog', author: 'oh', title: '창틀 열두 개, 벽에 걸기까지', daysAgo: 2.6, views: 88, likes: 2, series: 'oh-found',
+    doc: [
+      P('주워 온 창틀은 생각보다 훨씬 무거웠다. 가장 큰 것은 9kg 이 넘는다. 오픈 스튜디오 벽에 열두 개를 다 걸려면 거는 방법부터 다시 정해야 했다.'),
+      UL('석고보드 벽에는 앵커를 두 개씩 — 하나로는 처진다', '창틀 위 가로대에 와이어를 걸지 않고 뒤판에 D링을 단다', '수평은 창틀이 아니라 안쪽 그림에 맞춘다(창틀은 원래 비뚤다)'),
+      FIG('m:wall-brick', 'wide', '열두 개를 걸기 전, 벽돌 벽에 먼저 세 개만'),
+      P('마지막 줄이 가장 오래 걸렸다. 수평계를 창틀에 대면 그림이 기울어 보였다. 오래된 창은 반듯하지 않다는 걸 받아들이는 데 하루가 걸렸다.'),
+    ],
+  },
+  ...['계단 아래 전시장', '창이 없는 방의 그림들', '그림보다 오래 본 액자', '작은 그림 백 점', '비 오는 날의 조각', '작가가 지키던 전시장', '불을 끈 전시'].map((name, i): PostSpec => ({
+    key: `seo-walk-${i + 1}`, tab: 'reviews', author: 'seo', title: `${['첫', '두', '세', '네', '다섯', '여섯', '일곱'][i]} 번째 산책 — ${name}`,
+    daysAgo: 62 - i * 7, views: 40 + ((i * 37) % 90), likes: 1 + (i % 3), series: 'seo-walk',
+    doc: [
+      P(['지하로 내려가는 계단 끝에 전시장이 있었다. 천장이 낮아 그림이 더 가까이 다가왔다.',
+        '창이 하나도 없는 방이었다. 조명만으로 본 그림은 바깥에서 본 사진과 색이 달랐다.',
+        '그림보다 액자를 더 오래 봤다. 나무 결이 그림 속 결과 이어지도록 고른 액자였다.',
+        '손바닥만 한 그림이 백 점. 한 점씩 보다가 어느 순간부터 벽 전체가 한 그림으로 보였다.',
+        '비가 와서 관람객이 나 혼자였다. 조각 사이를 천천히 돌며 빗소리를 들었다.',
+        '작가가 직접 전시장을 지키고 있었다. 묻지 않았는데 그림마다 그린 날의 날씨를 알려 주었다.',
+        '전시장 불을 끄고 손전등 하나로 보는 전시였다. 빛이 닿는 자리만 그림이 됐다.'][i]),
+      ...(i % 3 === 1 ? [FIG(['art:winter-garden', 'art:horizon', 'art:long-summer'][(i - 1) / 3 % 3], 'text', '기억해 두려고 다시 그려 본 장면')] : []),
+      P(['다음엔 일부러 낮은 천장을 찾아다녀야겠다.', '창이 없다는 게 이렇게 다른 줄 몰랐다.', '액자도 그림의 일부라는 말을 처음 실감했다.', '작은 것도 모이면 크다.', '비 오는 평일 오후를 다시 노려 볼 생각이다.', '그 날씨를 알고 다시 보니 그림이 달라 보였다.', '나오는 길에 눈이 부셨다.'][i]),
+    ],
+  })),
   // ── 작업일지 ──
   {
-    key: 'han-water', tab: 'worklog', author: 'han', title: '물 번짐을 붙잡는 세 번의 겹칠', daysAgo: 3.1, views: 512, likes: 7,
+    key: 'han-water', tab: 'worklog', author: 'han', title: '물 번짐을 붙잡는 세 번의 겹칠', daysAgo: 3.1, views: 512, likes: 7, series: 'han-water',
     doc: [
       P('이번 연작은 ‘마르기 전에 멈추는 것’에서 시작했다. 물감이 종이 위에서 스스로 길을 찾는 시간을 기다렸다가, 그 흔적 위에 다시 물을 얹는다. 지난 두 달 동안 같은 크기의 그림 여섯 점을 나란히 놓고 작업했다.'),
       FIG('m:detail-water-memory', 'wide', '두 번째 겹칠이 마르기 직전. 가장자리만 살짝 들려 있다.'),
@@ -185,7 +258,7 @@ const POSTS: PostSpec[] = [
     ],
   },
   {
-    key: 'do-woodcut', tab: 'worklog', author: 'do', title: '목판 한 장을 깎는 데 걸린 열하루', daysAgo: 6.2, views: 289, likes: 5,
+    key: 'do-woodcut', tab: 'worklog', author: 'do', title: '목판 한 장을 깎는 데 걸린 열하루', daysAgo: 6.2, views: 289, likes: 5, series: 'do-diary',
     doc: [
       P('〈붉은 언덕〉은 45×60cm 목판 한 장이다. 밑그림부터 시험 찍기까지 꼬박 열하루가 걸렸다. 작업하는 동안 날마다 짧게 적어 둔 것을 옮긴다.'),
       FIG('m:detail-red-hill', 'text', '칼자국이 겹치는 부분. 여기서만 이틀을 썼다.'),
@@ -200,7 +273,7 @@ const POSTS: PostSpec[] = [
     comments: [['oh', '열하루… 칼은 어디 제품 쓰세요?'], ['do', '일본 제품 둥근칼에 국산 세모칼 섞어 써요. 칼보다 숫돌이 더 중요하더라고요.', false, 0], ['jung', '판화 처음인데 숟가락으로 찍는 거 저도 해 봐야겠어요.', true]],
   },
   {
-    key: 'oh-windows', tab: 'worklog', author: 'oh', title: '버려진 창틀 열두 개를 주웠다', daysAgo: 9.1, views: 198, likes: 4,
+    key: 'oh-windows', tab: 'worklog', author: 'oh', title: '버려진 창틀 열두 개를 주웠다', daysAgo: 9.1, views: 198, likes: 4, series: 'oh-found',
     doc: [
       P('동네 재개발 현장에서 창틀 열두 개를 얻었다. 철거하시던 분께 사정을 말씀드리니 트럭에 실어 작업실 앞까지 가져다주셨다. 창틀마다 크기도 칠도 달랐다. 누군가 수십 년을 그 창 앞에서 살았다는 게 손에 잡혔다.'),
       GAL(['art:small-room', 'art:forgotten-alley', 'art:city-walk', 'art:square-garden'], 'grid', '창틀 크기에 맞춰 다시 그린 장면들'),
@@ -211,7 +284,7 @@ const POSTS: PostSpec[] = [
     ],
   },
   {
-    key: 'han-studio', tab: 'worklog', author: 'han', title: '작업실 이사, 그리고 북쪽 창', daysAgo: 15.3, views: 76, likes: 2,
+    key: 'han-studio', tab: 'worklog', author: 'han', title: '작업실 이사, 그리고 북쪽 창', daysAgo: 15.3, views: 76, likes: 2, series: 'han-first',
     doc: [
       P('5년 쓴 작업실을 정리하고 조금 더 높은 층으로 옮겼다. 고른 이유는 하나, 북쪽으로 큰 창이 있어서다. 북쪽 빛은 하루 종일 크게 변하지 않아 색을 보기에 좋다.'),
       FIG('m:wall-plaster', 'text', '새 작업실 북쪽 벽. 오후 세 시의 빛.'),
@@ -262,7 +335,7 @@ const POSTS: PostSpec[] = [
   },
   // ── 전시 후기 ──
   {
-    key: 'seo-cloudy', tab: 'reviews', author: 'seo', title: '흐린 날 오후, 작은 전시장에서', daysAgo: 0.8, views: 403, likes: 6,
+    key: 'seo-cloudy', tab: 'reviews', author: 'seo', title: '흐린 날 오후, 작은 전시장에서', daysAgo: 0.8, views: 403, likes: 6, series: 'seo-walk',
     doc: [
       P('회사 근처 골목에 작은 전시장이 생긴 지 한 달쯤 됐다. 점심시간마다 지나치다가 흐린 토요일 오후에 처음 들어가 봤다.'),
       FIG('m:show-salon', 'full', '들어서자마자 보이는 첫 벽.'),
@@ -287,7 +360,7 @@ const POSTS: PostSpec[] = [
     ],
   },
   {
-    key: 'seo-walls', tab: 'reviews', author: 'seo', title: '벽 색이 그림을 바꾼다 — 세 전시를 보고', daysAgo: 13.1, views: 121, likes: 3,
+    key: 'seo-walls', tab: 'reviews', author: 'seo', title: '벽 색이 그림을 바꾼다 — 세 전시를 보고', daysAgo: 13.1, views: 121, likes: 3, series: 'seo-walk',
     doc: [
       P('이번 달에 본 전시 세 곳은 벽 색이 모두 달랐다. 짙은 회색, 붉은 벽돌, 올리브색. 같은 크기의 그림도 벽에 따라 전혀 다른 무게로 걸렸다.'),
       GAL(['m:wall-charcoal', 'm:wall-brick', 'm:wall-olive', 'm:wall-leaf'], 'slide', '같은 크기의 그림도 벽에 따라 다른 무게로 걸린다. 옆으로 넘겨 보세요.'),
@@ -319,7 +392,7 @@ const POSTS: PostSpec[] = [
     ],
   },
   {
-    key: 'han-statement', tab: 'prep', author: 'han', title: '첫 개인전, 작가노트를 세 번 고쳐 쓴 이야기', daysAgo: 18.2, views: 152, likes: 4,
+    key: 'han-statement', tab: 'prep', author: 'han', title: '첫 개인전, 작가노트를 세 번 고쳐 쓴 이야기', daysAgo: 18.2, views: 152, likes: 4, series: 'han-first',
     doc: [
       P('첫 개인전 작가노트를 세 번 고쳐 썼다. 처음 쓴 글은 지금 읽으면 무슨 말인지 나도 모르겠다.'),
       H2('첫 번째 — 멋있어 보이려고 쓴 글'),
@@ -614,7 +687,14 @@ async function fill(dbName: string) {
   for (const p of PEOPLE.filter((x) => x.writer)) await call('PUT', `/community/writers/${U(p.key).id}`, T('ops'));
   await prisma.follow.createMany({ data: FOLLOWS.map(([a, b]) => ({ followerId: U(a).id, followingId: U(b).id })), skipDuplicates: true });
 
-  // 6) 글 — 오래된 것부터(번호가 시간 순서가 되게)
+  // 5.5) 시리즈 — 실제 API(글쓴이 토큰)
+  const seriesIds = new Map<string, number>();
+  for (const sr of SERIES) {
+    const r = await call<{ id: number }>('POST', '/community/series', T(sr.author), { title: sr.title, description: sr.description });
+    seriesIds.set(sr.key, r.id);
+  }
+
+  // 6) 글 — 오래된 것부터(번호가 시간 순서가 되게 — 시리즈 편 번호도 이 순서)
   const now = Date.now();
   const sorted = [...POSTS].sort((a, b) => b.daysAgo - a.daysAgo);
   const created: { spec: PostSpec; id: number; at: Date }[] = [];
@@ -624,9 +704,12 @@ async function fill(dbName: string) {
     const doc = { type: 'doc', content: await resolveDoc(spec.doc, author.id, token) };
     const tabId = tabByKey.get(spec.tab);
     if (!tabId) throw new Error(`탭이 없습니다: ${spec.tab}`);
+    const seriesId = spec.series ? seriesIds.get(spec.series) : undefined;
+    if (spec.series && !seriesId) throw new Error(`시리즈가 없습니다: ${spec.series}`);
     const res = await call<{ id: number }>('POST', '/community', token, {
       title: spec.title, doc, categoryId: tabId, anonymous: !!spec.anonymous,
       ...(spec.notice ? { notice: true, pinned: true } : {}),
+      ...(seriesId ? { seriesId } : {}),
     });
     const at = new Date(now - spec.daysAgo * DAY - Math.floor(rand() * 3) * 60 * 60 * 1000);
     created.push({ spec, id: res.id, at });
@@ -678,6 +761,12 @@ async function fill(dbName: string) {
     });
   }
 
+  // 7.5) 시리즈의 '마지막으로 바뀐 때' — 마지막 편 날짜로(내 시리즈 목록 순서)
+  for (const [key, sid] of seriesIds) {
+    const last = created.filter((c) => c.spec.series === key).reduce<Date | null>((a, c) => (!a || c.at > a ? c.at : a), null);
+    await prisma.postSeries.update({ where: { id: sid }, data: { updatedAt: last ?? new Date(now - 5 * DAY), createdAt: last ? new Date(Math.min(...created.filter((c) => c.spec.series === key).map((c) => c.at.getTime())) - 60 * 60 * 1000) : new Date(now - 5 * DAY) } });
+  }
+
   // 8) 쓰던 글 하나 — 한지우로 들어가 [글쓰기]를 누르면 '쓰던 글'로 보인다
   const han = U('han');
   const hanTok = T('han');
@@ -689,10 +778,12 @@ async function fill(dbName: string) {
       P('황목은 물을 오래 붙잡고 있어서 두 번째 겹칠까지 기다리는 시간이 거의 두 배였다. '),
     ], han.id, hanTok),
   };
-  const draft = await call<{ id: number }>('POST', '/community/drafts', hanTok, { title: '종이를 바꿔 봤다 — 냉압지와 황목', doc: draftDoc, categoryId: tabByKey.get('worklog') });
+  // 쓰던 글은 '물의 기억' 시리즈로 — 올리면 맨 끝(5편)에 붙는다. 시리즈 관리에서 3편으로 옮겨 볼 수 있다
+  const draft = await call<{ id: number }>('POST', '/community/drafts', hanTok, { title: '종이를 바꿔 봤다 — 냉압지와 황목', doc: draftDoc, categoryId: tabByKey.get('worklog'), seriesId: seriesIds.get('han-water') });
   await prisma.postDraft.update({ where: { id: draft.id }, data: { updatedAt: new Date(now - 3 * 60 * 60 * 1000) } });
 
-  console.log(`\n채움(${dbName}): 계정 ${PEOPLE.length} · 탭 새로 ${tabIds.length} · 글 ${created.length} · 사진 ${uploads.size}장 · 투표 ${polls} · 쓰던 글 1`);
+  console.log(`\n채움(${dbName}): 계정 ${PEOPLE.length} · 탭 새로 ${tabIds.length} · 글 ${created.length} · 사진 ${uploads.size}장 · 투표 ${polls} · 시리즈 ${seriesIds.size} · 쓰던 글 1`);
+  for (const sr of SERIES) console.log(`  시리즈 ${String(seriesIds.get(sr.key)).padStart(4)}  ${sr.title} — ${created.filter((c) => c.spec.series === sr.key).length}편 (${PEOPLE.find((p) => p.key === sr.author)?.name})`);
   console.log('개발자 로그인에서 "community-demo" 로 찾으면 이 계정들이 나옵니다:');
   for (const p of PEOPLE) console.log(`  ${p.name.padEnd(10)} ${p.role.padEnd(8)} ${emailOf(p.key)}${p.writer ? '  (필진)' : ''}`);
 }

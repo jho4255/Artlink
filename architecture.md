@@ -105,6 +105,9 @@ ArtLink/
   `Post.notice`(공지 배지) 와 `Post.pinnedAt`(고정 시각) 도 Admin 전용. ⚠️ 고정을 Boolean 이 아니라
   **시각**으로 둔 이유 — 고정 글이 여럿일 때 순서가 있어야 한다(최근 고정이 위).
   마이그레이션 `20260904120000_add_community_tabs_and_notice`
+- **PostSeries** — 커뮤니티 시리즈(2026-12-07, CLAUDE.md 94). 글쓴이가 자기 글을 묶는다 — `authorId`(Cascade)·`title`(40)·`description`(300)·`@@unique([authorId, title])`.
+  `Post.seriesId?`(SetNull — 시리즈를 지워도 글은 남는다)·`Post.seriesOrder?`(정렬 키일 뿐 — 몇 편인지는 읽을 때 센다)·`@@index([seriesId, seriesOrder])` · `PostDraft.seriesId?`(SetNull).
+  탭과 무관 · 익명 글은 넣지 않는다. 마이그레이션 `20261207120000_community_series`
 - **Follow** — 이웃(단방향 팔로우). `@@unique([followerId, followingId])`
 - **Story / StoryLike / StoryComment** — 스토리(작업 사진+짧은 글). visibility PUBLIC(기본, 2026-11-14 부터)|NEIGHBORS(글마다), likeCount/commentCount 비정규화.
   `bg`(글만 소식 바탕색 이름) · `hiddenAt`/`hiddenReason`('ADMIN'|'REPORTS')/`reviewedAt`(내리기·되살리기). 전체공개 소식은 홈 ArtStory 줄의 출처(CLAUDE.md 81)
@@ -137,7 +140,7 @@ ArtLink/
 | admin | /api/admin | (ADMIN 전용) 사용자 검색·역할변경 + 운영 조회: 공모 지원현황/작가 지원이력/갤러리 게시물 |
 | kanban | /api/kanban | (ADMIN 전용) 할 일 보드 — 회의 내용·할 일 정리. 보드/항목/댓글 CRUD, 순서 재배치 |
 | chat | /api/chats | ArtTalk — 갠톡(1:1)/단톡(공모방). 방 참여 여부로만 권한 판정. 첨부(사진/영상/파일, 우리 저장소만). `GET /:id` 는 **최근 150개**만 주고 `?after=<id>`(폴링, 새 것만)·`?before=<id>`(더 보기)·`?limit=` 지원 — 8초 폴링이 방 전체를 다시 받지 않게(2026-09-04) |
-| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. `POST :id/view`=조회수 +1(글 화면을 열 때마다 · 비회원 포함 · 글쓴이 본인 제외 — 상세 GET 은 안 센다, 2026-12-06). **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). ⚠️ `/categories` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
+| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. `POST :id/view`=조회수 +1(글 화면을 열 때마다 · 비회원 포함 · 글쓴이 본인 제외 — 상세 GET 은 안 센다, 2026-12-06). **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). **시리즈**(2026-12-07, CLAUDE.md 94): `series/mine` · `POST series` · `GET series/:sid`(공개, 빈 시리즈는 주인·관리자만) · `PATCH series/:sid` · `PUT series/:sid/order {postIds 전부}`(다르면 409) · `POST series/:sid/posts {postIds}` · `DELETE series/:sid/posts/:postId` · `GET series/:sid/candidates?q=` · `DELETE series/:sid`(주인·관리자) · `PATCH :id/series {seriesId\|null}`(글쓴이) · 글 올리기·고치기·작업본의 `seriesId`. ⚠️ `/categories`·`/series…` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
 | follow | /api/follow | 이웃(단방향 팔로우). 추가 시 상대에게 알림(멱등). 상태 `GET /:userId`(following/팔로워수) |
 | stories | /api/stories | ArtStory 소식. `GET /public`(비회원 가능 — `?rail=1` 한 사람당 하나 · `?cursor=`) · `GET /feed?scope=neighbors` · `/user/:id` · 좋아요(알림 `STORY_LIKE` 한 줄)·댓글 · `PATCH /:id/visibility`(주인) · `POST /:id/report` · `PATCH /:id/hidden`(관리자) · `GET /reports`(관리자) · `GET·POST·DELETE /mutes[/:userId]` · 하루 10개. 공개범위 글마다. **하이라이트**: `POST /highlights` · `GET /highlights/:userId`(목록, `coverImage` 포함) · `GET /highlights/:id/stories`(뷰어) · `PATCH·DELETE /highlights/:id` · `POST·DELETE /highlights/:id/stories/:storyId` |
 | mentions | /api/mentions | @멘션 자동완성 — **부를 수 있는 사람만**(ArtLink=운영 + 서로 이웃). ⚠️ 전체 회원 검색이 아니다. 저장 검증과 **같은 함수**(`lib/mention.ts` `mentionTargets`)를 쓴다 |
@@ -3536,3 +3539,28 @@ lib/portfolioMetrics.ts  글꼴 6종의 실제 폭 표 → countLines · proseHe
 - 굽기 전에 `waitPageFonts` — 그 쪽에 쓰인 글자의 글꼴 묶음까지 받는다(미리보기가 먼 쪽을 그리지 않아 내려받을 때 처음 쓰이는 글자가 있다). 남은 것: 약력이 없는 11~13명의 연락처만 있는 끝 쪽 · 아주 긴 비율/미니멀의 작은 쪽 34.
 - `preview-vs-pdf.cjs` 13쪽 어긋난 글자 0 · `pf/download-check`(실제 내려받은 파일 ↔ 미리보기, 디자인 여섯 포함 13조합, 줄 밀림 ≤2px · 어두운 지면은 반전해 잰다) · `portfolio-maker/walk.js`(크롬·사파리 엔진 × 8화면).
 - 프론트 `portfolioMetrics`·`portfolioLinks`(신설)·`portfolioFormats`·`portfolioArtDirection`·`portfolioMaker`·`portfolioMakerScreen`·`homepageEdit(or)` · e2e `64`(L 8개 추가) · `65` · `72` 외.
+
+## 커뮤니티 시리즈 — 글쓴이가 자기 글을 묶는다 (2026-12-07, CLAUDE.md 94)
+
+사용자 결정(목업 뒤): 칼럼 탭 위에 시리즈를 늘어놓지 않는다("시리즈가 나중에 몇 개가 될지 모르잖아") · **글쓴이의 그루핑** · 시리즈를 안 고른 글도 **나중에 넣고 빼기 쉽게**.
+목업은 비공개 캔버스(메모리 `column-series-mock-2026-12`). 탭과 무관하게 묶고, 목록 카드에는 '시리즈명 · N편' 한 줄만 둔다(사용자에게 알린 기본값).
+
+```
+ 글쓰기 [시리즈 ▾] ─ SeriesDialog(내 시리즈 · 새로 만들기) ─▶ 작업본 PUT {seriesId} · 등록 POST /community {seriesId} ─▶ 맨 끝 편(appendToSeries, 시리즈마다 잠금)
+ 글 화면 /community/:id ── 시리즈 줄(제목 위, 누르면 목차 창) · 본문 끝 시리즈 상자(목차·앞뒤 편, 길면 접힘) · 글쓴이 [시리즈] ─▶ PATCH /:id/series
+ 시리즈 페이지 /community/series/:id ── 표지(앞 편부터 첫 사진)·소개·[1편부터 읽기]·목차(1편부터/최신부터)
+      └ 주인 [시리즈 관리] ─ 이름·소개 · ↑↓ 순서 · 빼기 ([저장]에서 한 번에: 빼기 → PUT order → PATCH) · [내 글 넣기](candidates → POST posts) · 지우기
+ 목록 카드 ── rowSelect.seriesId → seriesLabels(한 번에 셈) → '시리즈명 · N편'
+```
+
+- **서버** `backend/src/lib/postSeries.ts`(규칙 한 곳): `SERIES_LIMITS`(이름 40 · 소개 300 · 한 사람 100개 · 한 번에 넣기 50 — 프론트 `lib/postSeries.ts` 와 같은 값, 테스트가 대조) ·
+  `appendToSeries`(잠금 `LOCK_NS.postSeriesOrder` — 같은 순서 값이 둘 생기지 않게) · `reorderSeries`(전체 목록이 아니면 409) · `seriesLabels`(목록 줄들의 시리즈를 한 번에) · `createSeries`(잠금 `postSeriesCreate` — 개수 상한).
+  같은 이름은 DB unique → P2002 → 409. 편 번호는 저장하지 않는다 — 빼고 지워도 번호가 비지 않는다.
+- **익명과 함께 못 쓴다** — 시리즈엔 글쓴이 이름이 붙는다. 올리기·넣기는 400, 시리즈 칸 없는 옛 화면이 익명으로 고치면 시리즈에서 뺀다.
+- **고치기**: 편집기는 시리즈를 **바꿨을 때만** 보낸다(`seriesTouched`) · 다시 연 고치기 작업본은 **글의 지금 시리즈**를 싣는다(글 화면에서 바꾼 것을 옛 값으로 되돌려 올리지 않게).
+- **화면**: `components/post/SeriesDialog.tsx`(고르기 — 글쓰기·글 화면 공용, z-[90]: 글쓰기 화면이 z-[60]) · `SeriesNav.tsx`(시리즈 줄·목차 창·본문 끝 상자) · `SeriesManageDialog.tsx`(관리 + `AddPostsDialog`) ·
+  `pages/CommunitySeriesPage.tsx` · `PostListItems` 의 `data-series-tag` · 날짜는 `seriesDate`(한국 날짜, 규칙 14).
+- **알림**: 필진 탭의 시리즈 글은 이웃 알림이 "○○님이 ‘시리즈’ N편을 올렸어요: 제목".
+- **확인 데이터**: `seed-community-demo.ts` 가 시리즈 6개를 실제 API 로 — 한지우 '물의 기억'(3편 + 시리즈를 골라 둔 쓰던 글) · '처음 여는 개인전'(작업일지·전시 준비 두 탭) · 빈 '사진 찍기 연습' ·
+  도하린 '목판 일기' 2 · 오세린 '버려진 것들로' 2 · 서도윤 '전시장 산책' 9(긴 시리즈). 한지우의 '작품 사진…' 글은 시리즈 밖(넣어 보기용).
+- **검증**: backend `community-series.test.ts` 18 · frontend `communitySeries.test.ts` 11 · e2e `93-community-series` 4 · 하니스 `scratchpad/series/look.js`(크롬·사파리 엔진 × PC·휴대폰, 17 확인 — 바꾼 것은 끝에 되돌린다).

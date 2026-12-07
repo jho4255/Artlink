@@ -22,7 +22,7 @@ const ALL_TABLES = [
   'KanbanSubtask', 'KanbanComment', 'KanbanCard', 'KanbanBoard',
   'MessageReport', 'Message',
   'Faq', 'Inquiry', 'Notification', 'ExhibitionInvite', 'ExhibitionGuestArtist', 'ArtworkScrap',
-  'StoryHighlight', 'StoryReport', 'StoryMute', 'PostCategory', 'PostDraft', 'PostAsset', 'PostPollVote',
+  'StoryHighlight', 'StoryReport', 'StoryMute', 'PostCategory', 'PostSeries', 'PostDraft', 'PostAsset', 'PostPollVote',
   'Application', 'ApprovalRequest', 'Favorite', 'Review', 'PromoPhoto', 'ExhibitionManager',
   'PortfolioVersion', 'PortfolioImage', 'Portfolio', 'GalleryOfMonth', 'ShowImage', 'Show', 'Exhibition',
   'GalleryImage', 'GalleryArchive', 'Gallery', 'HeroSlide', 'Benefit', 'DailyVisit', 'PortfolioExport',

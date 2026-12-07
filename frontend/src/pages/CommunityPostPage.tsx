@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence } from 'framer-motion';
-import { FolderInput, Heart, Megaphone, MessageCircle, Pencil, Pin, PinOff, Share2, Trash2, User, X } from 'lucide-react';
+import { FolderInput, Heart, Layers, Megaphone, MessageCircle, Pencil, Pin, PinOff, Share2, Trash2, User, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
 import Thumb from '@/components/shared/Thumb';
@@ -12,6 +12,9 @@ import FollowButton from '@/components/shared/FollowButton';
 import PostBody, { type PostBodyImage } from '@/components/post/PostBody';
 import ProfilePopover, { type ProfileTarget } from '@/components/post/ProfilePopover';
 import MoveTabDialog from '@/components/post/MoveTabDialog';
+import SeriesDialog from '@/components/post/SeriesDialog';
+import { SeriesBox, SeriesLine } from '@/components/post/SeriesNav';
+import { seriesLabelText, type PostSeriesInfo, type SeriesLabel } from '@/lib/postSeries';
 import { scrollToTarget } from '@/lib/scrollToTarget';
 import type { PollView } from '@/lib/postPoll';
 import { useAuthStore } from '@/stores/authStore';
@@ -30,6 +33,7 @@ import { legacyToPostDoc, type PostDoc } from '@/lib/postDoc';
  * - 댓글(2026-11-13): 답글은 맨 위 댓글 아래 **한 단계**(답글의 답글은 '○○님에게'). @멘션은 없다 — 답글이 그 일을 한다.
  *   답글이 달린 댓글을 지우면 '삭제된 댓글입니다' 자리만 남는다. 알림(`?comment=`)으로 오면 그 댓글로 내려간다.
  * - 이름·사진을 누르면 프로필 카드(홈페이지 · 이웃 추가) — 실명인 사람만(서버 `profiles`).
+ * - 시리즈(2026-12-07, 규칙 94): 제목 위 시리즈 줄(누르면 목차) · 본문 끝 시리즈 상자(목차·앞뒤 편) · 글쓴이의 [시리즈] 단추로 나중에 넣고 옮기고 뺀다.
  */
 interface Author {
   id: number | null; name: string; avatar: string | null; role: string | null; anonymous: boolean; mine: boolean;
@@ -42,6 +46,7 @@ interface Comment { id: number; body: string; createdAt: string; deleted: boolea
 interface Related {
   id: number; title: string; excerpt: string; cover: string | null; readingMinutes: number; createdAt: string;
   category: Tab | null; author: Author; likeCount: number; commentCount: number;
+  series?: SeriesLabel | null;
 }
 interface PostDetail {
   id: number; title: string; body: string; images: string[]; doc: PostDoc | null; readingMinutes: number;
@@ -51,6 +56,8 @@ interface PostDetail {
   /** 실명인 글쓴이·댓글 쓴 사람의 홈페이지·소개(user id →) — 프로필 카드 */
   profiles?: Record<string, { homepage: string | null; intro: string | null }>;
   poll?: PollView | null;
+  /** 시리즈 글이면 목차·몇 편·앞뒤 편(서버가 센다) */
+  series?: PostSeriesInfo | null;
 }
 
 function Avatar({ a, size }: { a: Author; size: number }) {
@@ -108,6 +115,7 @@ export default function CommunityPostPage() {
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [seriesOpen, setSeriesOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ images: PostBodyImage[]; index: number } | null>(null);
   const [justPublished, setJustPublished] = useState(() => !!(location.state as { justPublished?: boolean } | null)?.justPublished);
   const isAdmin = user?.role === 'ADMIN';
@@ -318,6 +326,10 @@ export default function CommunityPostPage() {
                     className="inline-flex h-10 w-10 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-800">{post.pinned ? <PinOff size={17} /> : <Pin size={17} />}</button>
                 </>
               )}
+              {a.mine && !a.anonymous && (
+                <button type="button" onClick={() => setSeriesOpen(true)} aria-label="시리즈" title="시리즈" aria-haspopup="dialog" data-series-button
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-gray-100 hover:text-gray-800 ${post.series ? 'text-gray-800' : 'text-gray-400'}`}><Layers size={17} /></button>
+              )}
               {a.mine && (
                 <Link to={`/community/${post.id}/edit`} aria-label="고치기" title="고치기" className="inline-flex h-10 w-10 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-800"><Pencil size={17} /></Link>
               )}
@@ -331,6 +343,7 @@ export default function CommunityPostPage() {
               )}
             </div>
           </div>
+          {post.series && <SeriesLine series={post.series} />}
           <h1 className="mt-3 break-keep text-[28px] font-semibold leading-[1.32] tracking-[-0.01em] text-gray-900 [overflow-wrap:anywhere] md:mt-4 md:text-[40px] md:leading-[1.28]">{post.title}</h1>
           <div className="mt-6 flex items-center gap-3 border-b border-gray-200 pb-7 md:mt-8 md:pb-8">
             <PersonFace who={a} target={targetOf(a)} onOpen={toggleProfile} size={40} />
@@ -353,6 +366,7 @@ export default function CommunityPostPage() {
         </div>
 
         <div className="mx-auto mt-12 max-w-[680px] md:mt-16">
+          {post.series && <div className="mb-10"><SeriesBox series={post.series} authorName={a.anonymous ? null : a.name} /></div>}
           <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 pt-6">
             <button
               type="button"
@@ -474,7 +488,8 @@ export default function CommunityPostPage() {
                     </div>
                   ) : null}
                   <div className="min-w-0 flex-1">
-                    <p className={`${r.cover ? 'sm:mt-3' : ''} line-clamp-2 break-keep text-[16px] font-medium leading-snug text-gray-900 group-hover:underline [overflow-wrap:anywhere]`}>{r.title}</p>
+                    {r.series && <p className={`${r.cover ? 'sm:mt-3' : ''} flex items-center gap-1 text-[12px] text-gray-500`}><Layers size={12} aria-hidden="true" /><span className="truncate">{seriesLabelText(r.series)}</span></p>}
+                    <p className={`${r.cover && !r.series ? 'sm:mt-3' : r.series ? 'mt-1' : ''} line-clamp-2 break-keep text-[16px] font-medium leading-snug text-gray-900 group-hover:underline [overflow-wrap:anywhere]`}>{r.title}</p>
                     {!r.cover && r.excerpt && <p className="mt-1.5 line-clamp-2 break-keep text-[14px] leading-relaxed text-gray-500 [overflow-wrap:anywhere] sm:line-clamp-3">{r.excerpt}</p>}
                     <p className="mt-2 text-[12px] text-gray-500">{r.author.name} · {r.readingMinutes}분</p>
                   </div>
@@ -486,6 +501,25 @@ export default function CommunityPostPage() {
       </article>
 
       {profile && <ProfilePopover key={profile.target.id} target={profile.target} anchor={profile.el} onClose={closeProfile} />}
+      {seriesOpen && (
+        <SeriesDialog
+          current={post.series?.id ?? null}
+          subtitle={post.title}
+          applyLabel="저장"
+          onClose={() => setSeriesOpen(false)}
+          onApply={async (seriesId, picked) => {
+            try {
+              const { data } = await api.patch<{ series: SeriesLabel | null }>(`/community/${post.id}/series`, { seriesId });
+              invalidate();
+              queryClient.invalidateQueries({ queryKey: ['community-series'] });
+              toast.success(data.series ? `‘${data.series.title}’ ${data.series.index}편으로 넣었어요.` : picked ? '저장했어요.' : '시리즈에서 뺐어요.');
+              setSeriesOpen(false);
+            } catch (e) {
+              toast.error(apiErrorMessage(e, '시리즈를 바꾸지 못했어요.'));
+            }
+          }}
+        />
+      )}
       {moveOpen && (
         <MoveTabDialog post={{ id: post.id, categoryId: post.category?.id ?? null, anonymous: a.anonymous }} isAdmin={isAdmin} onClose={() => setMoveOpen(false)} />
       )}

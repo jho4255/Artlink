@@ -11,6 +11,8 @@ export interface PostBackup {
   doc: PostDoc;
   categoryId: number | null;
   anonymous: boolean;
+  /** 시리즈(2026-12-07) — 그 전에 보관한 것엔 없다 */
+  seriesId?: number | null;
   /** 이 기기에서 마지막으로 고친 시각 */
   savedAt: number;
 }
@@ -55,6 +57,6 @@ export function moveBackup(from: string, to: string): void {
 }
 
 /** 보관본과 서버본을 견줄 서명 — 저장 서명과 같은 모양 */
-export function contentSig(c: { title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean }): string {
-  return JSON.stringify([c.title.replace(/\s+/g, ' ').trim(), c.doc, c.categoryId ?? null, !!c.anonymous]);
+export function contentSig(c: { title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean; seriesId?: number | null }): string {
+  return JSON.stringify([c.title.replace(/\s+/g, ' ').trim(), c.doc, c.categoryId ?? null, !!c.anonymous, c.seriesId ?? null]);
 }
