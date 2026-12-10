@@ -30,6 +30,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { normalizeHandle, validateHandle } from './handle';
 import { richTextPlain } from './richText';
+import { postCover } from './postCover';
 
 export const SEO_MARKER_START = '<!--SEO_META_START-->';
 export const SEO_MARKER_END = '<!--SEO_META_END-->';
@@ -224,12 +225,12 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
   if (kind === 'gallery') return galleryFields(id);
 
   // 커뮤니티 글(2026-11-13) — 카톡·인스타로 공유되는 칼럼·후기. 공개 글이라 그대로 싣되, 익명 글은 이름을 싣지 않는다.
-  // 본문은 서버가 뽑아 둔 글(`body`)이라 문서 글도 태그가 없다. 표지는 첫 사진.
+  // 본문은 서버가 뽑아 둔 글(`body`)이라 문서 글도 태그가 없다. 그림은 대표 사진.
   if (kind === 'post' && typeof id === 'number') {
     const post = await prisma.post.findUnique({
       where: { id },
       select: {
-        title: true, body: true, excerpt: true, images: true, anonymous: true,
+        title: true, body: true, excerpt: true, images: true, cover: true, anonymous: true,
         category: { select: { name: true } },
         author: { select: { name: true, nickname: true, deletedAt: true } },
       },
@@ -240,7 +241,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       title: `${post.title} | ArtLink 커뮤니티`,
       // 문서 글은 리드(소제목·목록을 건너뛴 첫 문단들)가 미리보기에도 낫다 — 없으면 본문 앞부분
       description: joinParts([who, post.category?.name, (post.excerpt || post.body).replace(/\s+/g, ' ')]),
-      image: post.images[0] || null,   // 표지는 따로 없다 — 첫 사진
+      image: postCover(post),   // 대표 사진(글쓴이가 고른 것, 없으면 첫 사진 — lib/postCover.ts)
       path: `/community/${id}`,
     };
   }

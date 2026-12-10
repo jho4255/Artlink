@@ -34,7 +34,8 @@ import {
   sanitizePostDoc, applyAssetInfo, legacyToPostDoc, readingMinutes, postExcerpt, postDocLede, postDocText, postDocImageSrcs, POST_DOC_LIMITS, POST_DOC_VERSION,
   type PostDoc,
 } from '../lib/postDoc';
-import { membersOnlyTabId, previewDoc } from '../lib/postPreview';
+import { activeColumnTab, membersOnlyTabId, previewDoc } from '../lib/postPreview';
+import { pickCover, postCover } from '../lib/postCover';
 import {
   asTabLayout, asWritePolicy, isCommunityWriter, resolveAnonymous, resolveWritableTab, writeBlockReason, WRITE_POLICIES, TAB_LAYOUTS, ensureDefaultTab,
   type TabRule,
@@ -88,6 +89,8 @@ const createSchema = z.object({
   categoryId: z.number().int().positive().nullable().optional(),
   /** 넣을 시리즈(내 것만, 맨 끝 편으로) — 익명이면 400 */
   seriesId: z.number().int().positive().nullable().optional(),
+  /** 대표 사진(2026-12-10) — 이 글의 사진 가운데 하나만 받는다(`lib/postCover.ts pickCover` — 아니면 null = 첫 사진) */
+  cover: z.string().max(2048).nullable().optional(),
   // ⚠️ 아래 둘은 **Admin 만** 반영된다. 스키마에서 받기만 하고 권한은 핸들러가 판정한다
   //    (클라이언트가 보냈다는 이유로 공지·고정이 되면 안 된다).
   notice: z.boolean().optional().default(false),
@@ -150,14 +153,14 @@ const shortTab = (c: { id: number; name: string; slug: string; layout?: string; 
  * 요약은 등록 때 만들어 둔 `excerpt`(리드), 읽는 시간은 `body` 길이로 낸다.
  */
 const rowSelect = {
-  id: true, title: true, body: true, images: true, videos: true, excerpt: true,
+  id: true, title: true, body: true, images: true, cover: true, videos: true, excerpt: true,
   likeCount: true, commentCount: true, viewCount: true, createdAt: true, notice: true, pinnedAt: true, anonymous: true,
   author: authorSelect, category: true, seriesId: true,
 } as const;
 
 /** 글 목록 한 줄 — 목록·인기글·이 탭의 다른 글이 같이 쓴다 */
 function serializeRow(p: {
-  id: number; title: string; body: string; images: string[]; videos: string[]; excerpt: string | null;
+  id: number; title: string; body: string; images: string[]; cover?: string | null; videos: string[]; excerpt: string | null;
   likeCount: number; commentCount: number; viewCount: number; createdAt: Date; notice: boolean; pinnedAt: Date | null; anonymous: boolean;
   author: AuthorRow; category: { id: number; name: string; slug: string; layout?: string; writePolicy?: string } | null;
 }, viewerId?: number, series?: Map<number, SeriesLabel>) {
@@ -165,9 +168,9 @@ function serializeRow(p: {
     id: p.id, title: p.title,
     // 목록엔 본문을 짧게만 (전문은 상세에서) — 문서 글은 등록 때 만든 리드(소제목·목록을 건너뛴 첫 문단들), 옛 글은 body 앞부분
     excerpt: p.excerpt || postExcerpt(p.body),
-    // 표지는 따로 고르지 않는다 — 첫 사진(동영상은 표지가 되지 않는다)
-    thumbnail: p.images[0] ?? null,
-    cover: p.images[0] ?? null,
+    // 대표 사진 — 글쓴이가 고른 사진(아직 글에 있을 때), 아니면 첫 사진. 동영상은 표지가 되지 않는다(lib/postCover.ts)
+    thumbnail: postCover(p),
+    cover: postCover(p),
     imageCount: p.images.length,
     videoCount: p.videos.length,
     readingMinutes: readingMinutes(p.body.length, p.images.length + p.videos.length),
@@ -314,6 +317,26 @@ router.get('/popular', async (req, res, next) => {
       category: shortTab(p.category),
       author: serializeAuthor(p.anonymous, p.author),
     })));
+  } catch (e) { next(e); }
+});
+
+// ── 홈 칼럼 칸(2026-12-10, 규칙 96) ── 칼럼 탭에서 **고정한 글 먼저**(최근 고정이 앞 — 사용자 결정: 관리자가 걸고 싶은 칼럼을 [고정]으로 크게) → 나머지는 최신 글. 공지는 뺀다.
+// 어느 탭이 칼럼인가는 '회원만 읽기'와 같은 판정(`lib/postPreview.ts activeColumnTab` — 적어 둔 탭 → 이름 '칼럼', 숨긴 탭이면 없음).
+// 목록 줄과 같은 칸만 싣는다(rowSelect — ⚠️ 문서 JSON 을 싣지 말 것). 탭이 없으면 404 가 아니라 200 과 빈 목록(홈이 매번 에러를 찍지 않게).
+// ⚠️ `/:id` 보다 위에 둘 것(아래에 두면 parseInt('column')=NaN → 404).
+router.get('/column', async (req, res, next) => {
+  try {
+    const limit = Math.min(6, Math.max(1, parseInt(String(req.query.limit ?? '3')) || 3));
+    const tab = await activeColumnTab();
+    if (!tab) return res.json({ tab: null, posts: [] });
+    const rows = await prisma.post.findMany({
+      where: { categoryId: tab.id, notice: false },
+      // ⚠️ `nulls: 'last'` 필수 — Postgres 는 DESC 에서 NULL 을 먼저 놓는다(빼면 고정 안 한 글이 앞으로 온다, 목록과 같은 함정)
+      orderBy: [{ pinnedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      select: rowSelect,
+    });
+    res.json({ tab, posts: rows.map((p) => serializeRow(p)) });
   } catch (e) { next(e); }
 });
 
@@ -488,23 +511,25 @@ type DraftRow = {
   id: number; postId: number | null; title: string; doc: unknown; categoryId: number | null; anonymous: boolean; seriesId: number | null;
   rev: number; images: string[]; videos: string[]; createdAt: Date; updatedAt: Date;
 };
-type DraftPostInfo = { notice: boolean; pollLocked: boolean };
-const serializeDraft = (d: DraftRow, info: DraftPostInfo = { notice: false, pollLocked: false }) => ({
+type DraftPostInfo = { notice: boolean; pollLocked: boolean; cover: string | null };
+const serializeDraft = (d: DraftRow, info: DraftPostInfo = { notice: false, pollLocked: false, cover: null }) => ({
   id: d.id, postId: d.postId, title: d.title, doc: d.doc, categoryId: d.categoryId, anonymous: d.anonymous, seriesId: d.seriesId,
   rev: d.rev, imageCount: d.images.length, videoCount: d.videos.length, createdAt: d.createdAt, updatedAt: d.updatedAt,
   // 고치는 글이 공지면 익명을 고를 수 없다 — 글쓰기 화면이 익명 칸을 끈다
   notice: info.notice,
   // 고치는 글의 투표에 이미 표가 있으면 질문·보기를 잠근다(마감만 바꾼다) — 서버 PATCH 와 같은 규칙
   pollLocked: info.pollLocked,
+  // 고치는 글의 대표 사진(고른 적 없으면 null = 첫 사진) — [수정 완료] 뒤 '대표 사진' 창이 이걸 먼저 골라 둔다
+  cover: info.cover,
 });
-/** 고치는 글이면 — 그 글이 공지인가 · 투표에 표가 있는가 */
+/** 고치는 글이면 — 그 글이 공지인가 · 투표에 표가 있는가 · 대표 사진 */
 async function draftPostInfo(d: { postId: number | null }): Promise<DraftPostInfo> {
-  if (!d.postId) return { notice: false, pollLocked: false };
+  if (!d.postId) return { notice: false, pollLocked: false, cover: null };
   const [p, votes] = await Promise.all([
-    prisma.post.findUnique({ where: { id: d.postId }, select: { notice: true } }),
+    prisma.post.findUnique({ where: { id: d.postId }, select: { notice: true, cover: true, images: true } }),
     prisma.postPollVote.count({ where: { postId: d.postId } }),
   ]);
-  return { notice: !!p?.notice, pollLocked: votes > 0 };
+  return { notice: !!p?.notice, pollLocked: votes > 0, cover: p ? pickCover(p.cover, p.images) : null };
 }
 
 /** 작업본에 쓸 탭 — 없는 탭이면 null(FK 오류 대신). 쓰기 권한은 올릴 때 본다 */
@@ -680,7 +705,7 @@ router.get('/series/:seriesId', optionalAuth, async (req, res, next) => {
     res.json({
       id: s.id, title: s.title, description: s.description, createdAt: s.createdAt, updatedAt: s.updatedAt,
       count: posts.length,
-      // 표지는 따로 고르지 않는다 — 앞 편부터 훑어 처음 나오는 사진(첫 편이 글뿐이어도 표지가 비지 않게)
+      // 시리즈 표지는 따로 고르지 않는다 — 앞 편부터 훑어 처음 나오는 대표 사진(첫 편이 글뿐이어도 표지가 비지 않게)
       cover: posts.find((p) => p.cover)?.cover ?? null,
       firstAt: posts.length ? posts.reduce((a, p) => (p.createdAt < a ? p.createdAt : a), posts[0].createdAt) : null,
       lastAt: posts.length ? posts.reduce((a, p) => (p.createdAt > a ? p.createdAt : a), posts[0].createdAt) : null,
@@ -759,11 +784,11 @@ router.get('/series/:seriesId/candidates', authenticate, async (req, res, next) 
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 60,
-      select: { id: true, title: true, images: true, createdAt: true, anonymous: true, seriesId: true, category: { select: { name: true } } },
+      select: { id: true, title: true, images: true, cover: true, createdAt: true, anonymous: true, seriesId: true, category: { select: { name: true } } },
     });
     const labels = await seriesLabels(prisma, rows);
     res.json(rows.map((p) => ({
-      id: p.id, title: p.title, thumbnail: p.images[0] ?? null, createdAt: p.createdAt,
+      id: p.id, title: p.title, thumbnail: postCover(p), createdAt: p.createdAt,
       category: p.category ? { name: p.category.name } : null,
       series: labels.get(p.id) ?? null,
     })));
@@ -916,6 +941,7 @@ router.post('/', authenticate, validate(createSchema), async (req, res, next) =>
     const post = await prisma.post.create({
       data: {
         authorId: me.id, title: req.body.title.trim(), body: content.body, anonymous: anon, images: content.images, videos: content.videos,
+        cover: pickCover(req.body.cover, content.images),
         ...(content.doc ? { doc: content.doc as object, docVersion: POST_DOC_VERSION } : {}),
         ...(content.poll ? { poll: content.poll as unknown as Prisma.InputJsonValue } : {}),
         excerpt: content.excerpt, categoryId: tab.id, notice, pinnedAt,
@@ -1075,6 +1101,8 @@ const updateSchema = z.object({
   categoryId: z.number().int().positive().nullable().optional(),
   /** 시리즈 — 안 보내면 그대로(옛 화면). null 이면 뺀다 · 다른 시리즈면 그 시리즈 맨 끝으로 */
   seriesId: z.number().int().positive().nullable().optional(),
+  /** 대표 사진 — 안 보내면(옛 화면) 고른 사진이 고친 글에 남아 있을 때만 그대로. null 이면 첫 사진 */
+  cover: z.string().max(2048).nullable().optional(),
 });
 router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next) => {
   try {
@@ -1083,7 +1111,7 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
     const me = req.user!;
     const post = await prisma.post.findUnique({
       where: { id },
-      select: { authorId: true, notice: true, anonymous: true, images: true, videos: true, poll: true, categoryId: true, doc: true, seriesId: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
+      select: { authorId: true, notice: true, anonymous: true, images: true, cover: true, videos: true, poll: true, categoryId: true, doc: true, seriesId: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
     });
     if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
     if (post.authorId !== me.id) {
@@ -1134,6 +1162,8 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
         title: req.body.title.trim(), body: content.body, anonymous,
         ...(content.doc ? {
           doc: content.doc as object, docVersion: POST_DOC_VERSION, images: content.images, videos: content.videos, excerpt: content.excerpt ?? null,
+          // 대표 사진 — 보냈으면 그것(이 글의 사진일 때만), 안 보낸 옛 화면이면 고른 사진이 남아 있을 때만 그대로
+          cover: pickCover(req.body.cover !== undefined ? req.body.cover : post.cover, content.images ?? []),
           poll: content.poll ? content.poll as unknown as Prisma.InputJsonValue : Prisma.DbNull,
         } : {}),
         ...(moving ? { categoryId: tab && 'id' in tab ? (tab as { id: number }).id : null } : {}),

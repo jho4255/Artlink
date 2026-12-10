@@ -299,6 +299,9 @@ model Post {
   body         String
   /// 사진 주소 (우리 저장소만). 옛 글은 첨부 순서, 문서 글은 **문서 속 순서** 그대로(서버가 뽑는다)
   images       String[]      @default([])
+  /// 대표 사진(2026-12-10) — 목록·홈 칼럼 칸·공유 미리보기의 그림. 사진이 2장 이상인 글을 올릴 때 글쓴이가 고른다(그 창 하나에서만).
+  /// null 이면 첫 사진. ⚠️ 읽을 때 `images` 에 아직 있는지 본다(`lib/postCover.ts postCover`) — 고치다 뺀 사진이 표지로 남지 않게
+  cover        String?
   /// 글 문서 (2026-11-13, 블로그형 편집기) — TipTap(ProseMirror) JSON. null 이면 옛 글(본문 + 맨 아래 사진).
   /// 서버가 `lib/postDoc.ts` 허용 목록으로 걸러 저장한다. 화면은 편집기 없이 이 JSON 을 그린다(components/post/PostBody).
   doc          Json?

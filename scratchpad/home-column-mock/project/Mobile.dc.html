@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>휴대폰 홈 — 칼럼</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;font-family:'Pretendard','Noto Sans KR',system-ui,sans-serif;color:#111827;background:#fff}
+a{color:#6b7280;text-decoration:none}a:hover{color:#111827}
+h2,h3,p{margin:0}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #fff">
+
+  <!-- 상단바 -->
+  <div style="height: 64px; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: space-between; padding: 0 24px">
+    <div style="font-size: 26px; font-weight: 700; letter-spacing: -0.02em">Art<span style="color: #c4302b">Link</span></div>
+    <div style="background: #111827; color: #fff; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px">로그인</div>
+  </div>
+
+  <!-- 배너 (지금과 같다) -->
+  <div style="height: 130px; background: #4e3630; display: flex; align-items: flex-end; padding: 0 24px 18px; box-sizing: border-box">
+    <div style="font-size: 18px; font-weight: 600; color: #fff">Seoul International Art Fair 2026</div>
+  </div>
+
+  <!-- 마감임박 공모 탭 자리에 칼럼 (2026-12-10 사용자 결정) -->
+  <sc-if value="{{ isTab }}" hint-placeholder-val="{{ true }}">
+    <div>
+      <div style="display: flex; gap: 24px; padding: 0 24px; border-bottom: 1px solid #e5e7eb; white-space: nowrap; font-size: 14px; color: #6b7280">
+        <span style="padding: 12px 0">ArtWorks</span>
+        <span style="padding: 12px 0">ArtStory</span>
+        <span style="padding: 12px 0">인기글</span>
+        <span style="padding: 12px 0; color: #111827; font-weight: 600; box-shadow: inset 0 -2px 0 #111827">칼럼</span>
+      </div>
+      <div style="padding: 0 24px">
+        <div style="height: 44px; display: flex; align-items: center; justify-content: flex-end"><a href="#" style="font-size: 14px; padding: 10px 0 10px 8px">전체 보기</a></div>
+        <a href="#" style="display: block; color: inherit">
+          <img src="/_blob/fff0f28b9e2b3d2ba61794ea4a9ffdbd" alt="" style="display: block; width: 342px; height: 180px; object-fit: cover; background: #f3f4f6">
+          <h3 class="clamp2" style="margin-top: 14px; font-size: 19px; font-weight: 700; line-height: 1.35; word-break: keep-all; color: #111827">작가 노트, 갤러리는 어디까지 읽을까</h3>
+          <p class="clamp2" style="margin-top: 8px; font-size: 14px; line-height: 1.6; color: #4b5563; word-break: keep-all">공모 심사를 하다 보면 작가 노트를 끝까지 읽는 일은 생각보다 드물다. 지원서가 백 장을 넘기면 심사하는 사람은 첫 문단에서 정한다.</p>
+          <div style="margin-top: 8px; font-size: 13px; color: #6b7280">문서진 · 읽는 데 2분</div>
+        </a>
+        <div style="margin-top: 18px; border-top: 1px solid #111827">
+          <a href="#" style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: inherit">
+            <div style="flex: 1; min-width: 0">
+              <div class="clamp2" style="font-size: 15px; font-weight: 600; line-height: 1.4; word-break: keep-all; color: #111827">포트폴리오 첫 장에 무엇을 둘까</div>
+              <div style="margin-top: 4px; font-size: 13px; color: #6b7280">문서진 · 1분</div>
+            </div>
+            <img src="/_blob/b390531daa53cd73e95ebe614554d8d4" alt="" style="width: 84px; height: 56px; object-fit: cover; flex: none; background: #f3f4f6">
+          </a>
+          <a href="#" style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: inherit">
+            <div style="flex: 1; min-width: 0">
+              <div class="clamp2" style="font-size: 15px; font-weight: 600; line-height: 1.4; word-break: keep-all; color: #111827">작품 가격을 처음 정할 때</div>
+              <div style="margin-top: 4px; font-size: 13px; color: #6b7280">문서진 · 1분</div>
+            </div>
+            <img src="/_blob/d741b827148146e7b8e3417938369adb" alt="" style="width: 84px; height: 56px; object-fit: cover; flex: none; background: #f3f4f6">
+          </a>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- 하단 탭바 (지금과 같다) -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 57px; border-top: 1px solid #e5e7eb; background: #fff; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; text-align: center; font-size: 10px; color: #6b7280">
+    <span style="color: #111827; font-weight: 700">홈</span><span>작가</span><span>갤러리</span><span>전시</span><span>모집공고</span><span>커뮤니티</span><span>ArtStory</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { isTab: true };
+  }
+}
+</script>
+</body>
+</html>

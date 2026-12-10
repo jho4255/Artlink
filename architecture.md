@@ -98,7 +98,9 @@ ArtLink/
 - **Notification** — 인앱 알림 (APPLICATION_STATUS, NEW_APPLICANT, APPROVAL_RESULT, INQUIRY_NEW, INQUIRY_REPLY, NEIGHBOR_FOLLOW, GUESTBOOK_NEW, GUESTBOOK_REPLY 등)
 - **Inquiry** — 1:1 문의 (subject, content, reply, status: OPEN/ANSWERED)
 - **ApprovalRequest** — 수정 승인 요청
-- **Post / PostComment / PostLike** — 커뮤니티(글로벌 게시판). 글마다 anonymous, images[], likeCount/commentCount/viewCount 비정규화
+- **Post / PostComment / PostLike** — 커뮤니티(글로벌 게시판). 글마다 anonymous, images[], likeCount/commentCount/viewCount 비정규화.
+  `Post.cover?`(대표 사진, 2026-12-10 · CLAUDE.md 96) — 사진이 2장 이상일 때 [등록]/[수정 완료]에서 고른 사진(`lib/postCover.ts pickCover` — 글의 사진 중 하나만, 아니면 null).
+  읽을 때는 `postCover`(그 사진이 글에서 빠졌으면 첫 사진) — 목록·홈 칼럼 칸·이 탭의 다른 글·시리즈 표지·공유 미리보기. 글 상세 GET 에는 싣지 않는다(회원만 읽기의 앞부분에서 숨긴 사진이 새지 않게). 마이그레이션 `20261210120000_post_cover`
 - **PostCategory** — 커뮤니티 탭(말머리). **Admin 만** 만든다(`name`/`slug`/`order`/`active`/`writeAdminOnly`).
   `writeAdminOnly` 를 켜면 **Admin 만 그 탭에 글을 쓴다**(공지 탭). 읽기는 그대로 공개.
   `Post.categoryId?` 는 `onDelete: SetNull` — **탭을 지워도 글은 안 지운다**(미분류로 내려온다).
@@ -124,7 +126,7 @@ ArtLink/
 | 모듈 | 경로 | 주요 기능 |
 |------|------|----------|
 | auth | /api/auth | 개발 퀵 로그인, 유저 정보, 아바타 변경 |
-| hero | /api/hero-slides | 슬라이드 CRUD (Admin) |
+| hero | /api/hero-slides | 슬라이드 CRUD (Admin) · `PUT /order {ids 전부}`(순서 바꾸기 — 지금 목록과 다르면 409, 2026-12-10) · 새 슬라이드는 맨 끝(`order` 를 안 보내면 최댓값 + 1) · 정렬 `order` → 최근 등록 → id(같은 값끼리도 늘 같은 순서) |
 | gallery | /api/galleries | 갤러리 목록(지역/별점/정렬/키워드검색 q=이름·주소·소개)/상세/등록/이미지/상세수정/삭제(Admin)/Instagram연동 |
 | exhibition | /api/exhibitions | 공모 목록(지역/유형/별점/키워드검색 q=제목·소개)/상세/등록/지원(+이메일)/내 지원/내 공모/홍보사진/삭제(오너/Admin) |
 | show | /api/shows | 전시 목록(지역/상태/키워드검색 q=제목·장소·작가)/상세/등록/수정/삭제/이미지관리/내 전시(GALLERY) |
@@ -140,7 +142,7 @@ ArtLink/
 | admin | /api/admin | (ADMIN 전용) 사용자 검색·역할변경 + 운영 조회: 공모 지원현황/작가 지원이력/갤러리 게시물 |
 | kanban | /api/kanban | (ADMIN 전용) 할 일 보드 — 회의 내용·할 일 정리. 보드/항목/댓글 CRUD, 순서 재배치 |
 | chat | /api/chats | ArtTalk — 갠톡(1:1)/단톡(공모방). 방 참여 여부로만 권한 판정. 첨부(사진/영상/파일, 우리 저장소만). `GET /:id` 는 **최근 150개**만 주고 `?after=<id>`(폴링, 새 것만)·`?before=<id>`(더 보기)·`?limit=` 지원 — 8초 폴링이 방 전체를 다시 받지 않게(2026-09-04) |
-| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. `POST :id/view`=조회수 +1(글 화면을 열 때마다 · 비회원 포함 · 글쓴이 본인 제외 — 상세 GET 은 안 센다, 2026-12-06). **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). **시리즈**(2026-12-07, CLAUDE.md 94): `series/mine` · `POST series` · `GET series/:sid`(공개, 빈 시리즈는 주인·관리자만) · `PATCH series/:sid` · `PUT series/:sid/order {postIds 전부}`(다르면 409) · `POST series/:sid/posts {postIds}` · `DELETE series/:sid/posts/:postId` · `GET series/:sid/candidates?q=` · `DELETE series/:sid`(주인·관리자) · `PATCH :id/series {seriesId\|null}`(글쓴이) · 글 올리기·고치기·작업본의 `seriesId`. ⚠️ `/categories`·`/series…` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
+| community | /api/community | 커뮤니티 글로벌 게시판(블라인드식). 글마다 실명/익명, 좋아요·댓글·조회수. `/popular`=홈 인기글. `/column?limit=3`=홈 칼럼 칸(2026-12-10 — 칼럼 탭(규칙 95 판정)에서 고정한 글 먼저(최근 고정이 앞) → 최신 글, 공지 빼고 · 탭이 없거나 숨겼으면 `{tab:null,posts:[]}`). 글 올리기·고치기의 `cover`(대표 사진). `POST :id/view`=조회수 +1(글 화면을 열 때마다 · 비회원 포함 · 글쓴이 본인 제외 — 상세 GET 은 안 센다, 2026-12-06). **Admin 전용**: `categories` CUD(탭) · `:id/pin`(고정) · `:id/notice`(공지). `:id/category`(탭 옮기기)는 **관리자 · 글쓴이**(2026-11-21 — 글쓴이는 쓸 수 있는 탭으로만, 익명 글은 익명 금지 탭으로 못 옮김). **시리즈**(2026-12-07, CLAUDE.md 94): `series/mine` · `POST series` · `GET series/:sid`(공개, 빈 시리즈는 주인·관리자만) · `PATCH series/:sid` · `PUT series/:sid/order {postIds 전부}`(다르면 409) · `POST series/:sid/posts {postIds}` · `DELETE series/:sid/posts/:postId` · `GET series/:sid/candidates?q=` · `DELETE series/:sid`(주인·관리자) · `PATCH :id/series {seriesId\|null}`(글쓴이) · 글 올리기·고치기·작업본의 `seriesId`. ⚠️ `/categories`·`/series…` 는 `/:id` 보다 **먼저** 선언해야 한다 — 뒤에 두면 `parseInt('categories')=NaN` 으로 404 |
 | follow | /api/follow | 이웃(단방향 팔로우). 추가 시 상대에게 알림(멱등). 상태 `GET /:userId`(following/팔로워수) |
 | stories | /api/stories | ArtStory 소식. `GET /public`(비회원 가능 — `?rail=1` 한 사람당 하나 · `?cursor=`) · `GET /feed?scope=neighbors` · `/user/:id` · 좋아요(알림 `STORY_LIKE` 한 줄)·댓글 · `PATCH /:id/visibility`(주인) · `POST /:id/report` · `PATCH /:id/hidden`(관리자) · `GET /reports`(관리자) · `GET·POST·DELETE /mutes[/:userId]` · 하루 10개. 공개범위 글마다. **하이라이트**: `POST /highlights` · `GET /highlights/:userId`(목록, `coverImage` 포함) · `GET /highlights/:id/stories`(뷰어) · `PATCH·DELETE /highlights/:id` · `POST·DELETE /highlights/:id/stories/:storyId` |
 | mentions | /api/mentions | @멘션 자동완성 — **부를 수 있는 사람만**(ArtLink=운영 + 서로 이웃). ⚠️ 전체 회원 검색이 아니다. 저장 검증과 **같은 함수**(`lib/mention.ts` `mentionTargets`)를 쓴다 |
@@ -402,7 +404,7 @@ ArtLink/
 
 | 페이지 | 주요 기능 | 관련 코드 |
 |--------|----------|-----------|
-| HomePage | PC: Hero 슬라이더 → ArtWorks → ArtStory 줄(2026-11-19 맞바꿈) → 인기글·마감임박공모·진행중전시·GotM (2026-09-05 배너를 맨 위로). 휴대폰·앱(768px 미만): 배너 → 탭 [ArtWorks · ArtStory · 인기글 · 마감임박 공모] — 진행중전시·GotM 없음, 소식은 두 줄 (2026-11-14, `HomeTabs`·`lib/homeTabs.ts`) | `components/home/*` |
+| HomePage | PC: Hero 슬라이더 → ArtWorks → [ArtStory 반 \| 칼럼 반] 한 줄(2026-12-10 `StoryColumnRow` — 줄 폭 896px 미만이면 위아래) → 인기글·마감임박공모·진행중전시·GotM (2026-09-05 배너를 맨 위로). 휴대폰·앱(768px 미만): 배너 → 탭 [ArtWorks · ArtStory · 인기글 · 칼럼] — 마감임박공모·진행중전시·GotM 없음, 소식은 두 줄 (2026-11-14 `HomeTabs`·`lib/homeTabs.ts`, 칼럼은 2026-12-10) | `components/home/*` |
 | GalleriesPage | 갤러리 목록, 지역/별점 필터, 정렬, 찜 | `pages/GalleriesPage.tsx` |
 | GalleryDetailPage | 이미지 슬라이더, 찜, 상세수정, 공모목록, 홍보사진, 리뷰 | `pages/GalleryDetailPage.tsx` |
 | ArtistsPage | [작가] 탭 — 좌 작가 색인(누르면 `/portfolio/:id`) / 우 작품 격자(무한스크롤·좋아요순·기간). **둘러보기를 흡수** | `pages/ArtistsPage.tsx` |
@@ -3077,13 +3079,13 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
 
 - **흐름**: `pages/HomePage.tsx` 가 `useMediaQuery(HOME_TABS_MEDIA)` 로 하나만 그린다 — 휴대폰이면 `components/home/HomeTabs.tsx`, 아니면 지금 칸들(`home-widgets`).
   두 벌을 CSS 로 감추면 ArtWorks 가 시드 둘로 두 번 받아 온다.
-- **탭**(`lib/homeTabs.ts`): ArtWorks · ArtStory · 인기글 · 마감임박 공모. 진행중인 전시·주목할 갤러리는 '일단' 뺐다(사용자 결정). 처음은 ArtWorks.
-  `visibleHomeTabs(empty)` — 늘 있는 칸은 비었다고 알려 오기 전까지, 빌 수 있는 칸(마감임박 공모)은 내용이 있다고 알려 온 뒤에만 탭이 생긴다.
+- **탭**(`lib/homeTabs.ts`): ArtWorks · ArtStory · 인기글 · 칼럼(2026-12-10 — 그 전엔 넷째가 마감임박 공모, 지금은 PC 에만). 진행중인 전시·주목할 갤러리는 '일단' 뺐다(사용자 결정). 처음은 ArtWorks.
+  `visibleHomeTabs(empty)` — 늘 있는 칸은 비었다고 알려 오기 전까지, 빌 수 있는 칸(칼럼)은 내용이 있다고 알려 온 뒤에만 탭이 생긴다. 옛 기록의 `homeTab: 'closing'` 은 첫 탭으로 연다.
   ArtStory 칸은 `StoryRail rows={2}` — 카드 두 줄(CSS grid `grid-flow-col grid-rows-2`, 위→아래→다음 칸). 칸 폭은 화면 폭의 2.8칸(118~140px, 셋째 칸이 늘 조금 잘려 보이게), 비율 2:3. PC 는 3:5 한 줄(기본 `rows=1`).
   마우스로 볼 때(좁은 PC 창)는 두 줄에도 양옆 화살표(`pointer-fine:grid`, 두 칸씩) — 손가락 화면엔 없다.
   `resolveHomeTab(state.homeTab, tabs)` — 되살린 탭이 줄에 있으면 그 탭, 아니면 첫 탭.
 - **칸**: 네 칸을 모두 띄워 두고 `hidden` 으로 고른 칸만 보인다(다시 띄우면 작품이 바뀌고 소식 줄이 보던 자리를 잃는다). 각 칸 컴포넌트에 `bare`(제목 줄 대신 `HomeTabHead` — 오른쪽 단추만,
-  링크는 `HomeTabAll` [전체 보기])와 `onEmpty`(답이 오면 useLayoutEffect 로 비었는지 알림 — ArtWorks·StoryRail·ClosingSoonExhibitions)를 더했다. PC 경로는 두 값을 안 넘겨 예전 그대로다.
+  링크는 `HomeTabAll` [전체 보기])와 `onEmpty`(답이 오면 useLayoutEffect 로 비었는지 알림 — ArtWorks·StoryRail·HomeColumn)를 더했다. PC 경로는 두 값을 안 넘겨 예전 그대로다.
 - **고른 탭 기억**: 주소는 `/` 그대로, `navigate(같은 주소, { replace, state: { …, homeTab } })`. 뒤로 오면 그 기록의 state 로 되살아나고, 새로 열면 첫 탭.
 - **탭 줄**: `PageTabBar`(sticky, 상단바 아래 64px). 고른 탭이 줄 밖에 걸치면 가로로 밀어 보인다. 내린 채로 탭을 바꾸면 칸을 바꾼 뒤(useLayoutEffect) 줄이 붙는 자리로
   스크롤 — 먼저 스크롤하면 크롬 scroll anchoring 이 5~6px 옮겼다. 칸 묶음 최소 높이 = 100svh − 상단바 − 탭 줄 − 하단 탭바(짧은 칸에서도 화면이 끌려 올라가지 않게).
@@ -3584,3 +3586,28 @@ lib/portfolioMetrics.ts  글꼴 6종의 실제 폭 표 → countLines · proseHe
   MyPage `DevToolsSection`(카드 둘 · 공용 `DevSwitch` · 칼럼 탭이 없으면 스위치 잠금).
 - **확인 데이터**: `backend/scripts/seed-column-demo.ts`(로컬 전용, 실제 API — 칼럼 탭·가상 필진·길이 다른 글 넷·댓글·스위치 켬, `--clean`).
 - **검증**: backend `column-members-only.test.ts` 12 · frontend `columnMembersOnly.test.ts` 6 · e2e `94-column-members-only` 2 · 하니스 `scratchpad/column-wall/look.js`(크롬·사파리 엔진 × PC·휴대폰, 27 확인).
+
+## 홈 칼럼 칸 · 커뮤니티 대표 사진 · 배너 순서 (2026-12-10, CLAUDE.md 96)
+
+사용자 결정: "칼럼은 공들이는 글이니 홈에서 잘 보이게 — ArtStory 를 반으로 줄이고 그 오른쪽에" → 목업(`scratchpad/home-column-mock/`) → "모바일은 마감임박 공모를 빼고 그 자리에 칼럼" →
+구현 지시와 함께 "관리자 배너 순서 바꾸기" · "사진이 여러 개인 글은 올릴 때 대표 사진을 고르게".
+
+```
+ PC  HomePage ─ HeroSlider → ArtWorks → StoryColumnRow(@container/home)
+                                          ├ StoryRail split  ── GET /stories/public?rail=1
+                                          └ HomeColumn        ── GET /community/column?limit=3  ({tab, posts} — 칼럼 탭 3편: 고정 먼저 → 최신 · 공지 빼고)
+                 줄 폭 ≥ 56rem(896px) 이면 두 칸(반반, gap 48) · 아니면 위아래 · 칼럼 글이 없으면 소식 줄이 한 줄 전체 · 받는 동안은 나눠 둔다
+ 휴대폰 HomeTabs ─ [ArtWorks · ArtStory · 인기글 · 칼럼] — 칼럼 칸은 HomeColumn bare (글이 있다고 알려 온 뒤에만 탭)
+ 글쓰기 [등록]/[수정 완료] ─ coverCandidates(doc) 2장 이상? ─ 예 → CoverDialog(라디오 · 처음은 지금 대표 사진/첫 사진) → body.cover
+                                                       └ 아니오 → cover null(서버가 첫 사진)
+ 관리자 [히어로 관리] ↑↓ ─ 낙관적으로 ['hero-slides'] 옮김 → PUT /hero-slides/order {ids 전부} (409 면 되돌리고 알림) — 홈 배너도 같은 캐시
+```
+
+- **칼럼 탭 판정은 서버 한 곳** — `lib/postPreview.ts activeColumnTab()`: 회원만 읽기(규칙 95)가 적어 둔 탭 id → 없으면 이름 '칼럼' → 숨긴 탭이면 없음. 화면은 응답의 `tab.slug` 로 [전체 보기].
+- **반쪽 소식 줄**: `StoryRail split` — 카드 폭 `calc((100% - 1.5rem)/3)` 로 세 장이 꼭 맞고(3:5), 화살표는 보이는 장 수(최대 4)만큼 넘긴다.
+  컨테이너 쿼리(`@4xl/home:`)인 이유: 로그인하면 오른쪽 사이드바가 224px 를 먹어 같은 1280 창에서도 줄 폭이 1184 ↔ 960 으로 다르다 — 뷰포트(`lg:`)로 가르면 좁은 줄에서 카드가 뭉개진다.
+- **대표 사진**: 서버 `pickCover`(쓸 때 — 2장 이상 · 글의 사진 중 하나, 아니면 null) · `postCover`(읽을 때 — 없거나 빠졌으면 첫 사진). 고치기 작업본(`draftPostInfo`)이 지금 대표 사진을 싣는다.
+  고치는 화면이 `cover` 를 안 보내면(배포 사이 옛 화면) 지금 값을 지킨다. 쓰는 동안 사진마다 [표지로] 같은 단추는 두지 않는다(고르는 곳은 올릴 때 하나).
+- **배너 순서**: 숫자 '순서' 칸을 없애고 목록의 ↑↓(끌어 옮기기 없음 — 휴대폰에서 스크롤과 싸운다). PATCH 는 여전히 `order` 를 받는다(옛 화면).
+- **검증**: backend `community-home-column.test.ts` 6 · `community-cover.test.ts` 6 · `hero.test.ts`「히어로 배너 순서」5 · frontend `homeColumn.test.ts` 9 · `homeTabs.test.ts` · `postCover.test.ts` 11 · `heroOrder.test.ts` 3 ·
+  e2e `81`(칼럼 탭 · PC 한 줄 · 빈 칼럼 · 좁은 줄) · `79` A(대표 사진 고르기 → 목록 그림) · `13`(배너 ↑↓ → 홈 순서) · 하니스 `scratchpad/home-column-mock/look.js [chromium|webkit]`(PC 5폭 × 비회원·로그인 · 가로채기 다섯 · 휴대폰 3폭).

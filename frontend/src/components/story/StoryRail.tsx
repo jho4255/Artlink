@@ -9,6 +9,8 @@
  * - 머리 오른쪽 [전체 보기] · [+](테두리 없는 아이콘 — 2026-11-14 사용자 지적: 테두리 '올리기' 단추는 홈의 다른 칸과 결이 안 맞았다).
  *   [+] 는 곧바로 올리기 화면(`/story/new`)으로 간다.
  * - 소식이 4장보다 적으면 맨 앞에 [소식 올리기] 칸. 설명 문구는 두지 않는다(화면은 스스로 설명하지 않는다).
+ * - PC 홈에서는 줄의 왼쪽 반이다(2026-12-10, 오른쪽 반은 칼럼 — `components/home/StoryColumnRow`, 규칙 96). 반쪽이면 카드 **세 장이 꼭 맞게**
+ *   폭을 줄 폭에서 낸다(`split`) — 고정 184px 이면 568px 반쪽에서 셋째 카드가 8px 만 잘려 '여기가 끝'처럼 보인다. 화살표는 보이는 장 수만큼(최대 네 장) 넘긴다.
  * ⚠️ 실패하면 이 줄만 조용히 빠진다 — 홈 전체를 흔들지 않는다.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +28,8 @@ const StoryViewer = lazy(loadViewer);
 import { useStoryCompose } from './useStoryCompose';
 
 const CARD = 'h-[246px] w-[148px] md:h-[306px] md:w-[184px]';
+/** PC 홈 줄의 반쪽(`split`) — 줄이 두 칸으로 나뉠 때(@4xl/home, StoryColumnRow) 카드 세 장이 반쪽에 꼭 맞게(사이 12px 둘). 쌓였을 땐 위 고정 크기 그대로 */
+const CARD_HALF = '@4xl/home:h-auto @4xl/home:w-[calc((100%_-_1.5rem)/3)] @4xl/home:aspect-[3/5]';
 /**
  * 휴대폰 홈 탭의 두 줄(`rows={2}`) — 칸 폭은 **화면 폭에 맞춰 2.8칸이 보이게**(118~140px, `TWO_ROW_COLS`),
  * 셋째 칸이 늘 조금 잘려 보여 옆으로 더 있다는 걸 알린다. 고정 폭(124px)이면 412px 앱 화면에서 셋째 칸이 5px 만 잘려 '여기가 끝'처럼 보였다.
@@ -40,9 +44,10 @@ const TWO_ROW_COLS = 'auto-cols-[clamp(118px,calc((100vw_-_24px)/2.8_-_10px),140
  * @param rows 2 면 카드 두 줄(휴대폰 홈 탭 — 한 줄이면 칸 아래가 허했다, 2026-11-14 사용자 지적).
  *   순서는 위→아래→다음 칸(새 소식이 첫 화면 왼쪽에 모인다), 두 줄이 함께 옆으로 밀린다. 보기 화면 순서도 그대로다.
  * @param onEmpty 답이 오면 알린다 — 소식이 0개여도 [소식 올리기] 칸이 있어 비지 않는다. 비는 건 실패해서 줄이 빠질 때뿐
+ * @param split PC 홈에서 칼럼과 한 줄을 나눠 쓴다(2026-12-10, 규칙 96) — 줄이 두 칸이면 반쪽에 카드 세 장
  */
-export default function StoryRail({ bare = false, rows = 1, onEmpty }: { bare?: boolean; rows?: 1 | 2; onEmpty?: (empty: boolean) => void } = {}) {
-  const card = rows === 2 ? CARD_TWO_ROWS : CARD;
+export default function StoryRail({ bare = false, rows = 1, onEmpty, split = false }: { bare?: boolean; rows?: 1 | 2; onEmpty?: (empty: boolean) => void; split?: boolean } = {}) {
+  const card = rows === 2 ? CARD_TWO_ROWS : split ? `${CARD} ${CARD_HALF}` : CARD;
   /* 화살표 — PC 한 줄은 넓은 화면에서, 휴대폰 두 줄은 **마우스로 볼 때**(좁은 PC 창) 나온다. 손가락으로는 밀면 되고,
      마우스는 옆으로 밀 방법이 없었다(2026-11-14 사용자: "웹에서 ArtStory 옆으로 어케 넘김"). */
   const arrowShow = rows === 2 ? 'pointer-fine:grid' : 'md:grid';
@@ -85,8 +90,14 @@ export default function StoryRail({ bare = false, rows = 1, onEmpty }: { bare?: 
     const el = scroller.current;
     if (!el) return;
     const card = el.querySelector<HTMLElement>('[data-story-card]');
-    // 한 줄(PC)은 네 장씩, 휴대폰 두 줄은 두 칸씩 — 넘긴 뒤에도 앞 칸이 조금 남아 어디서 넘어왔는지 안다
-    const step = card ? (card.offsetWidth + (rows === 2 ? 10 : 12)) * (rows === 2 ? 2 : 4) : el.clientWidth * 0.8;
+    // 한 줄(PC)은 한 번에 보이는 장 수만큼(최대 네 장 — 한 줄 전체는 4, 칼럼과 나눈 반쪽은 3), 휴대폰 두 줄은 두 칸씩.
+    // 넘긴 뒤에도 앞 칸이 조금 남아 어디서 넘어왔는지 안다. 폭은 소수점까지(반쪽 카드는 181.33px 처럼 나뉜다 — 반올림하면 넘길수록 어긋난다)
+    // ⚠️ 줄 폭도 소수점으로 재고 조금 여유를 둔다 — 반쪽은 카드 셋이 줄을 꼭 채워서(3.000…) clientWidth(정수 반올림)로 나누면 2.99 → 두 장만 넘어갈 수 있다
+    const gap = parseFloat(getComputedStyle(el).columnGap) || (rows === 2 ? 10 : 12);
+    const w = card?.getBoundingClientRect().width ?? 0;
+    const railW = el.getBoundingClientRect().width;
+    const per = rows === 2 ? 2 : Math.max(1, Math.min(4, Math.floor((railW + gap) / (w + gap) + 0.05)));
+    const step = w > 0 ? (w + gap) * per : el.clientWidth * 0.8;
     el.scrollBy({ left: dir * step, behavior: 'smooth' });
   };
 

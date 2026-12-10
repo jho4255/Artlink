@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PC 홈 — ArtStory 반 + 칼럼 반</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;font-family:'Pretendard','Noto Sans KR',system-ui,sans-serif;color:#111827;background:#fff}
+a{color:#6b7280;text-decoration:none}a:hover{color:#111827}
+button{font-family:inherit;cursor:pointer}
+h2,h3,p{margin:0}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1180px; box-sizing: border-box; overflow: hidden; background: #fff">
+
+  <!-- 상단바 -->
+  <div style="height: 80px; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: space-between; padding: 0 128px">
+    <div style="font-size: 34px; font-weight: 700; letter-spacing: -0.02em">Art<span style="color: #c4302b">Link</span></div>
+    <div style="display: flex; gap: 40px; font-size: 16px; color: #4b5563">
+      <span style="color: #111827; font-weight: 600">홈</span><span>작가</span><span>갤러리</span><span>전시</span><span>모집공고</span><span>커뮤니티</span><span>ArtStory</span>
+    </div>
+    <div style="background: #111827; color: #fff; font-size: 13px; font-weight: 600; padding: 9px 16px; border-radius: 8px">로그인</div>
+  </div>
+
+  <!-- ArtWorks 끝자락 (배너·작품 윗부분은 지금과 같다) -->
+  <div style="padding: 0 128px">
+    <div style="height: 132px; overflow: hidden; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 70%); mask-image: linear-gradient(to bottom, transparent, #000 70%)">
+      <div style="height: 132px; background: #f3f4f6; overflow: hidden"><img src="/_blob/5139277e9116e92fcc477404ee2cbc28" alt="" style="width: 100%; height: 132px; object-fit: cover; object-position: bottom; display: block"></div>
+      <div style="height: 132px; background: #f3f4f6; overflow: hidden"><img src="/_blob/6227196741d3869aae7628b8ac01828d" alt="" style="width: 100%; height: 132px; object-fit: cover; object-position: bottom; display: block"></div>
+      <div style="height: 132px; background: #f3f4f6; overflow: hidden"><img src="/_blob/a0675f359cf1bb34232c8f4e86af0056" alt="" style="width: 100%; height: 132px; object-fit: cover; object-position: bottom; display: block"></div>
+      <div style="height: 132px; background: #f3f4f6; overflow: hidden"><img src="/_blob/211dea8a1f8bceb9d0cde79355e89380" alt="" style="width: 100%; height: 132px; object-fit: cover; object-position: bottom; display: block"></div>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 18px; font-size: 14px; color: #6b7280">
+      <span style="font-size: 13px">ArtWorks</span><span>모두 모아보기 →</span>
+    </div>
+  </div>
+
+  <!-- ★ 새 줄: ArtStory 반 + 칼럼 반 — 아래 [인기글 · 마감임박 공모] 와 같은 두 칸 -->
+  <div style="padding: 56px 128px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+
+    <!-- ArtStory (왼쪽 반) -->
+    <section style="min-width: 0">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; height: 40px">
+        <h2 style="font-size: 24px; font-weight: 700; letter-spacing: -0.02em">Art<span style="color: #c4302b">Story</span></h2>
+        <div style="display: flex; align-items: center; gap: 4px">
+          <a href="#" style="font-size: 14px; padding: 10px 8px">전체 보기</a>
+          <button type="button" aria-label="소식 올리기" style="width: 40px; height: 40px; border: 0; background: none; border-radius: 999px; display: grid; place-items: center; color: #374151">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <sc-if value="{{ many }}" hint-placeholder-val="{{ true }}">
+        <div style="position: relative">
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+            <sc-for list="{{ stories }}" as="s" hint-placeholder-count="3">
+              <div style="position: relative; height: 302px; border-radius: 6px; overflow: hidden; background: #1f2937">
+                <img src="{{ s.img }}" alt="" style="position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; filter: blur(18px) brightness(0.6)">
+                <img src="{{ s.img }}" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain">
+                <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 12px 12px; background: linear-gradient(to top, rgba(0,0,0,0.72), transparent); pointer-events: none">
+                  <div class="clamp2" style="font-size: 13px; line-height: 1.4; color: #fff">{{ s.text }}</div>
+                  <div style="margin-top: 6px; font-size: 12px; color: rgba(255,255,255,0.85)">{{ s.who }} · {{ s.when }}</div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <button type="button" aria-label="다음 소식 보기" style="position: absolute; right: -20px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; box-shadow: 0 4px 10px rgba(0,0,0,0.12); display: grid; place-items: center; color: #111827">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ few }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+          <button type="button" style="height: 302px; border: 1px dashed #9ca3af; background: #f9fafb; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #111827">
+            <span style="width: 44px; height: 44px; border-radius: 999px; background: #111827; color: #fff; display: grid; place-items: center">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span style="font-size: 14px; font-weight: 700">소식 올리기</span>
+          </button>
+          <div style="position: relative; height: 302px; border-radius: 6px; overflow: hidden; background: #1f2937">
+            <img src="/_blob/3ac73ef68a95f308d7ed0bdf4c9e4cde" alt="" style="position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; filter: blur(18px) brightness(0.6)">
+            <img src="/_blob/3ac73ef68a95f308d7ed0bdf4c9e4cde" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain">
+            <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 12px 12px; background: linear-gradient(to top, rgba(0,0,0,0.72), transparent); pointer-events: none">
+              <div class="clamp2" style="font-size: 13px; line-height: 1.4; color: #fff">다음 주 단체전 설치 중이에요. 금요일 저녁 6시에 문 엽니다.</div>
+              <div style="margin-top: 6px; font-size: 12px; color: rgba(255,255,255,0.85)">갤러리 한켠 · 6일 전</div>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+
+    <!-- 칼럼 (오른쪽 반) -->
+    <section style="min-width: 0">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; height: 40px">
+        <h2 style="font-size: 24px; font-weight: 700; letter-spacing: -0.02em">칼럼</h2>
+        <a href="#" style="font-size: 14px; padding: 10px 0 10px 8px">전체 보기</a>
+      </div>
+
+      <!-- 모양 1: 새 글 하나를 크게 + 그다음 두 편 -->
+      <sc-if value="{{ isLead }}" hint-placeholder-val="{{ true }}">
+        <div style="height: 302px; display: flex; flex-direction: column">
+          <a href="#" style="display: flex; gap: 20px; color: inherit">
+            <img src="/_blob/fff0f28b9e2b3d2ba61794ea4a9ffdbd" alt="" style="width: 264px; height: 176px; object-fit: cover; flex: none; background: #f3f4f6">
+            <div style="min-width: 0; display: flex; flex-direction: column">
+              <h3 class="clamp2" style="font-size: 21px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; word-break: keep-all; color: #111827">작가 노트, 갤러리는 어디까지 읽을까</h3>
+              <p class="clamp3" style="margin-top: 10px; font-size: 14px; line-height: 1.6; color: #4b5563; word-break: keep-all">공모 심사를 하다 보면 작가 노트를 끝까지 읽는 일은 생각보다 드물다. 지원서가 백 장을 넘기면 심사하는 사람은 첫 문단에서 이 작가를 더 볼지 정한다.</p>
+              <div style="margin-top: auto; font-size: 13px; color: #6b7280">문서진 · 읽는 데 2분</div>
+            </div>
+          </a>
+          <div style="margin-top: 20px; border-top: 1px solid #111827">
+            <a href="#" style="display: flex; align-items: baseline; gap: 16px; padding: 14px 0; border-bottom: 1px solid #e5e7eb; color: inherit">
+              <span class="one" style="flex: 1; min-width: 0; font-size: 16px; font-weight: 600; color: #111827">포트폴리오 첫 장에 무엇을 둘까</span>
+              <span style="flex: none; font-size: 13px; color: #6b7280">문서진</span>
+            </a>
+            <a href="#" style="display: flex; align-items: baseline; gap: 16px; padding: 14px 0; border-bottom: 1px solid #e5e7eb; color: inherit">
+              <span class="one" style="flex: 1; min-width: 0; font-size: 16px; font-weight: 600; color: #111827">작품 가격을 처음 정할 때</span>
+              <span style="flex: none; font-size: 13px; color: #6b7280">문서진</span>
+            </a>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- 모양 2: 세 편 줄 목록 (사진 오른쪽) -->
+      <sc-if value="{{ isRows }}" hint-placeholder-val="{{ false }}">
+        <div style="height: 302px; border-top: 1px solid #111827">
+          <sc-for list="{{ columns }}" as="c" hint-placeholder-count="3">
+            <a href="#" style="display: flex; gap: 20px; align-items: center; height: 100px; border-bottom: 1px solid #e5e7eb; color: inherit">
+              <div style="flex: 1; min-width: 0">
+                <h3 class="one" style="font-size: 17px; font-weight: 700; color: #111827">{{ c.title }}</h3>
+                <p class="one" style="margin-top: 6px; font-size: 14px; color: #4b5563">{{ c.excerpt }}</p>
+                <div style="margin-top: 8px; font-size: 13px; color: #6b7280">{{ c.who }} · 읽는 데 {{ c.min }}분</div>
+              </div>
+              <img src="{{ c.img }}" alt="" style="width: 112px; height: 76px; object-fit: cover; flex: none; background: #f3f4f6">
+            </a>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <!-- 모양 3: 세 편 카드 -->
+      <sc-if value="{{ isCards }}" hint-placeholder-val="{{ false }}">
+        <div style="height: 302px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+          <sc-for list="{{ columns }}" as="c" hint-placeholder-count="3">
+            <a href="#" style="display: flex; flex-direction: column; color: inherit; min-width: 0">
+              <img src="{{ c.img }}" alt="" style="width: 100%; height: 134px; object-fit: cover; background: #f3f4f6">
+              <h3 class="clamp2" style="margin-top: 14px; font-size: 16px; font-weight: 700; line-height: 1.4; word-break: keep-all; color: #111827">{{ c.title }}</h3>
+              <p class="clamp3" style="margin-top: 8px; font-size: 13px; line-height: 1.55; color: #4b5563; word-break: keep-all">{{ c.excerpt }}</p>
+              <div style="margin-top: auto; font-size: 13px; color: #6b7280">{{ c.who }} · {{ c.min }}분</div>
+            </a>
+          </sc-for>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+
+  <!-- 아래 칸 — 지금과 같다 -->
+  <div style="padding: 64px 128px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+    <section style="min-width: 0">
+      <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 16px">
+        <h2 style="font-size: 18px; font-weight: 500">인기글</h2><span style="font-size: 14px; color: #6b7280">더보기 →</span>
+      </div>
+      <sc-for list="{{ popular }}" as="p" hint-placeholder-count="5">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f3f4f6">
+          <span style="width: 20px; text-align: center; font-size: 14px; font-weight: 600; color: #9ca3af">{{ p.n }}</span>
+          <span style="flex: 1; min-width: 0">
+            <span class="one" style="display: block; font-size: 14px; font-weight: 500">{{ p.title }}</span>
+            <span style="display: block; margin-top: 2px; font-size: 12px; color: #6b7280">{{ p.meta }}</span>
+          </span>
+        </div>
+      </sc-for>
+    </section>
+    <section style="min-width: 0">
+      <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 16px">
+        <h2 style="font-size: 18px; font-weight: 500">마감임박 공모</h2><span style="font-size: 14px; color: #6b7280">전체 →</span>
+      </div>
+      <sc-for list="{{ calls }}" as="c" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 8px 0">
+          <div style="width: 64px; height: 64px; background: #f3f4f6; flex: none"></div>
+          <div style="min-width: 0">
+            <span style="display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 6px; background: #f3f4f6; color: #374151">{{ c.d }}</span>
+            <div class="one" style="margin-top: 4px; font-size: 15px; font-weight: 500">{{ c.title }}</div>
+            <div style="margin-top: 2px; font-size: 12px; color: #6b7280">{{ c.place }}</div>
+          </div>
+        </div>
+      </sc-for>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"columnLook":{"editor":"enum","default":"새 글 크게","options":["새 글 크게","세 편 줄 목록","세 편 카드"],"section":"칼럼 칸"},"storyCount":{"editor":"enum","default":"소식 많을 때","options":["소식 많을 때","실서버 지금(1개)"],"section":"ArtStory 칸"},"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var look = this.props.columnLook ?? '새 글 크게';
+    var many = (this.props.storyCount ?? '소식 많을 때') === '소식 많을 때';
+    var B = '/_blob/';
+    return {
+      isLead: look === '새 글 크게', isRows: look === '세 편 줄 목록', isCards: look === '세 편 카드',
+      many: many, few: !many,
+      stories: [
+        { img: B + 'a0675f359cf1bb34232c8f4e86af0056', text: '북쪽 창 앞으로 이젤을 옮겼다. 오후 빛이 종이에 고르게 떨어진다.', who: '한지우', when: '38분 전' },
+        { img: B + '3ac73ef68a95f308d7ed0bdf4c9e4cde', text: '다음 주 단체전 설치 중이에요. 금요일 저녁 6시에 문 엽니다.', who: '갤러리 한켠', when: '1시간 전' },
+        { img: B + '211dea8a1f8bceb9d0cde79355e89380', text: '올리브색 벽에 걸어 보니 그림이 따뜻해진다.', who: '정하늘', when: '3시간 전' }
+      ],
+      columns: [
+        { img: B + 'fff0f28b9e2b3d2ba61794ea4a9ffdbd', title: '작가 노트, 갤러리는 어디까지 읽을까', excerpt: '공모 심사를 하다 보면 작가 노트를 끝까지 읽는 일은 생각보다 드물다. 지원서가 백 장을 넘기면 첫 문단에서 정한다.', who: '문서진', min: 2 },
+        { img: B + 'b390531daa53cd73e95ebe614554d8d4', title: '포트폴리오 첫 장에 무엇을 둘까', excerpt: '표지 다음 장이 사실상 첫인상이다. 대표작 한 점을 크게 두는 쪽과 여러 점을 모아 두는 쪽.', who: '문서진', min: 1 },
+        { img: B + 'd741b827148146e7b8e3417938369adb', title: '작품 가격을 처음 정할 때', excerpt: '처음 가격을 정할 때 가장 흔한 실수는 재료비에서 출발하는 것이다. 재료비는 바닥일 뿐이다.', who: '문서진', min: 1 }
+      ],
+      popular: [
+        { n: 1, title: '작품 사진, 휴대폰 하나로 제대로 찍는 법', meta: '한지우 · 작가 · 5일 전' },
+        { n: 2, title: '마르기 전에 멈추는 것', meta: '한지우 · 작가 · 2026.11.16' },
+        { n: 3, title: '물 번짐을 붙잡는 세 번의 겹칠', meta: '한지우 · 작가 · 6일 전' },
+        { n: 4, title: '그림 안 그려지는 날 다들 뭐 하세요?', meta: '익명 · 5일 전' },
+        { n: 5, title: '흐린 날 오후, 작은 전시장에서', meta: '서도윤 · 일반 · 3일 전' }
+      ],
+      calls: [
+        { d: 'D-3', title: '2027 신진작가 공모', place: '서울 · 갤러리 한켠' },
+        { d: 'D-6', title: '봄 단체전 참여 작가 모집', place: '경기 남부 · 아트링크 갤러리' },
+        { d: 'D-12', title: '작은 그림 아트페어', place: '부산 · 스페이스 물결' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

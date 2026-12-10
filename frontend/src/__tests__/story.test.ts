@@ -204,10 +204,10 @@ describe('소스 가드', () => {
     expect(block.slice(0, block.indexOf('</section>'))).not.toMatch(/<div className="min-w-0">/);
   });
 
-  it('홈(PC) — 배너 다음 ArtWorks, 그 아래 ArtStory 줄(2026-11-19 사용자 요청으로 맞바꿈)', () => {
+  it('홈(PC) — 배너 다음 ArtWorks, 그 아래 ArtStory 줄(2026-11-19 사용자 요청으로 맞바꿈 · 2026-12-10 부터 칼럼과 한 줄 — 규칙 96)', () => {
     const home = src('pages/HomePage.tsx');
     const hero = home.indexOf('<HeroSlider />');
-    const rail = home.indexOf('<StoryRail />');
+    const rail = home.indexOf('<StoryColumnRow />');
     const works = home.indexOf('<ArtWorks />');
     expect(hero).toBeGreaterThan(-1);
     expect(works).toBeGreaterThan(hero);

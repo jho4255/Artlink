@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence } from 'framer-motion';
 import {
-  Heart, Plus, Camera, Eye, Search, Calendar, Edit3, Trash2, Instagram, Save, AlertTriangle, Phone, Mail, ArrowLeft, ArrowRight,
+  Heart, Plus, Camera, Eye, Search, Calendar, Edit3, Trash2, Instagram, Save, AlertTriangle, Phone, Mail, ArrowLeft, ArrowRight, ArrowUp, ArrowDown,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
@@ -2267,7 +2267,8 @@ function HeroManageSection() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState({ title: '', description: '', imageUrl: '', mobileImageUrl: '', linkUrl: '', order: 0, textTone: 'auto' as HeroToneChoice });
+  // 순서는 폼에 없다(2026-12-10) — 새 슬라이드는 맨 끝에 붙고, 순서는 목록의 ↑↓ 로 바꾼다. 고칠 때도 순서를 보내지 않는다(옮겨 둔 자리를 덮지 않게)
+  const [form, setForm] = useState({ title: '', description: '', imageUrl: '', mobileImageUrl: '', linkUrl: '', textTone: 'auto' as HeroToneChoice });
   const [preview, setPreview] = useState(false);
   // 미리보기 글자 색 — 고정했으면 그 색, 자동이면 사진 밝기로 어림(실제 배너는 글자 상자를 재서 고른다)
   const autoTone = useHeroAutoTones(form.imageUrl);
@@ -2307,15 +2308,42 @@ function HeroManageSection() {
     onError: (e: any) => toast.error(e.response?.data?.error || '슬라이드 삭제에 실패했습니다.'),
   });
 
+  // 순서 바꾸기(2026-12-10) — ↑↓ 로 한 칸씩. 목록 **전체**를 보낸다(`PUT /hero-slides/order` — 그 사이 다른 관리자가 넣거나 지웠으면 409).
+  // 홈 배너(HeroSlider)도 같은 캐시(['hero-slides'])라 바로 그 순서로 돈다. 낙관적으로 먼저 옮기고, 실패하면 되돌린다
+  const moveMutation = useMutation({
+    mutationFn: (ids: number[]) => api.put('/hero-slides/order', { ids }).then((r) => r.data),
+    onMutate: async (ids: number[]) => {
+      await queryClient.cancelQueries({ queryKey: ['hero-slides'] });
+      const prev = queryClient.getQueryData<any[]>(['hero-slides']);
+      if (prev) {
+        const byId = new Map(prev.map((x) => [x.id, x]));
+        queryClient.setQueryData(['hero-slides'], ids.map((id) => byId.get(id)).filter(Boolean));
+      }
+      return { prev };
+    },
+    onError: (e: any, _ids, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(['hero-slides'], ctx.prev);
+      toast.error(e.response?.data?.error || '순서를 바꾸지 못했습니다.');
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['hero-slides'] }),
+  });
+  const moveSlide = (index: number, dir: -1 | 1) => {
+    const to = index + dir;
+    if (to < 0 || to >= slides.length || moveMutation.isPending) return;
+    const ids = slides.map((x: any) => x.id as number);
+    [ids[index], ids[to]] = [ids[to], ids[index]];
+    moveMutation.mutate(ids);
+  };
+
   const resetForm = () => {
     setShowForm(false);
     setEditingId(null);
-    setForm({ title: '', description: '', imageUrl: '', mobileImageUrl: '', linkUrl: '', order: 0, textTone: 'auto' });
+    setForm({ title: '', description: '', imageUrl: '', mobileImageUrl: '', linkUrl: '', textTone: 'auto' });
     setPreview(false);
   };
 
   const startEdit = (s: any) => {
-    setForm({ title: s.title, description: s.description || '', imageUrl: s.imageUrl, mobileImageUrl: s.mobileImageUrl || '', linkUrl: s.linkUrl || '', order: s.order, textTone: s.textTone ?? 'auto' });
+    setForm({ title: s.title, description: s.description || '', imageUrl: s.imageUrl, mobileImageUrl: s.mobileImageUrl || '', linkUrl: s.linkUrl || '', textTone: s.textTone ?? 'auto' });
     setEditingId(s.id);
     setShowForm(true);
   };
@@ -2336,7 +2364,6 @@ function HeroManageSection() {
           <input placeholder="제목 *" value={form.title} onChange={e => setForm({...form, title: e.target.value})} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
           <input placeholder="설명" value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
           <input placeholder="링크 URL (선택)" value={form.linkUrl} onChange={e => setForm({...form, linkUrl: e.target.value})} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
-          <input type="number" placeholder="순서" value={form.order} onChange={e => setForm({...form, order: Number(e.target.value)})} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
           <ImageUpload value={form.imageUrl} onChange={(url) => setForm({...form, imageUrl: url})} onRemove={() => setForm({...form, imageUrl: ''})} placeholder="슬라이드 이미지 업로드" />
           {/* 모바일 전용 이미지 — 가로로 긴 배너는 폰에서 높이 125px 로 줄어 안에 든 글씨가 안 읽힌다.
               세로형(4:5 권장)을 따로 올리면 좁은 화면에서는 이걸 쓰고, 없으면 위 이미지를 카드로 보여준다. */}
@@ -2389,10 +2416,17 @@ function HeroManageSection() {
         </div>
       )}
 
-      {/* 슬라이드 목록 */}
-      <div className="space-y-3">
-        {slides.map((s: any) => (
-          <div key={s.id} className="flex gap-3 p-3 border border-gray-100 rounded-xl items-center">
+      {/* 슬라이드 목록 — 홈 배너가 도는 순서 그대로. 번호 옆 ↑↓ 로 옮긴다(끌어 옮기기는 두지 않는다 — 휴대폰에서 스크롤과 싸운다) */}
+      <div className="space-y-3" data-hero-list>
+        {slides.map((s: any, i: number) => (
+          <div key={s.id} className="flex gap-3 p-3 border border-gray-100 rounded-xl items-center" data-hero-row={s.id}>
+            <div className="flex flex-none flex-col items-center">
+              <button type="button" onClick={() => moveSlide(i, -1)} disabled={i === 0} aria-label={`${s.title?.trim() || '슬라이드'} 앞으로`}
+                className="grid h-9 w-9 place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:text-gray-200 disabled:hover:bg-transparent"><ArrowUp size={16} /></button>
+              <span className="text-[11px] tabular-nums text-gray-400" aria-hidden="true">{i + 1}</span>
+              <button type="button" onClick={() => moveSlide(i, 1)} disabled={i === slides.length - 1} aria-label={`${s.title?.trim() || '슬라이드'} 뒤로`}
+                className="grid h-9 w-9 place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:text-gray-200 disabled:hover:bg-transparent"><ArrowDown size={16} /></button>
+            </div>
             <img src={s.imageUrl} alt="" className="w-20 h-14 object-cover rounded-lg flex-none" />
             <div className="flex-1 min-w-0">
               <p className="font-medium text-sm truncate">{s.title}</p>

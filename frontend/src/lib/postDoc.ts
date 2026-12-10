@@ -133,6 +133,15 @@ export function postDocImages(doc: { content?: PostNode[] } | null | undefined):
   return out;
 }
 
+/**
+ * 대표 사진 후보(2026-12-10) — 글의 사진 주소(문서 순서 · 같은 사진은 한 번). **2장 이상일 때만** 돌려주고 1장 이하면 빈 목록
+ * (고를 게 없다 — 그땐 '대표 사진' 창을 띄우지 않는다). 동영상은 후보가 아니다. 서버 `lib/postCover.ts pickCover` 와 같은 기준(2장 이상 · 글의 사진 중 하나).
+ */
+export function coverCandidates(doc: { content?: PostNode[] } | null | undefined): string[] {
+  const srcs = postDocImages(doc).flatMap((a) => (a.src ? [a.src] : []));
+  return srcs.length >= 2 ? srcs : [];
+}
+
 /** 사진·영상 수 */
 export function postDocMediaCount(doc: { content?: PostNode[] } | null | undefined): number {
   let n = 0;

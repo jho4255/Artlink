@@ -112,7 +112,7 @@ describe('글쓰기 화면', () => {
 });
 
 describe('2026-11-13 로컬 확인 뒤 고친 것', () => {
-  it('★ 표지 고르기는 없다 — 표지(목록 그림)는 늘 첫 사진. 편집기·저장·사진 도구 어디에도 coverUrl·[표지로]가 없다', () => {
+  it('★ 쓰는 동안 표지를 고르는 단추는 없다 — 대표 사진은 올릴 때 한 번(2026-12-10, postCover.test.ts). 편집기·저장·사진 도구 어디에도 coverUrl·[표지로]가 없다', () => {
     for (const f of ['components/post-editor/PostEditor.tsx', 'components/post-editor/PhotoTools.tsx', 'components/post-editor/editorUi.ts', 'components/post-editor/postBackup.ts', 'pages/CommunityPostPage.tsx']) {
       const src = read(f);
       expect(src, f).not.toMatch(/coverUrl|syncEditorCover|getEditorCoverPick/);

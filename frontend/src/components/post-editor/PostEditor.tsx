@@ -20,7 +20,7 @@ import { useVisualViewport, useScrollLock } from '@/hooks/useVisualViewport';
 import { holdReload, onReloadDeferred, runDeferredReload, isReloadDeferred } from '@/lib/swUpdate';
 import { AutosaveController, type AutosaveState, type SaveOutcome } from '@/lib/postAutosave';
 import {
-  emptyPostDoc, isEmptyPostDoc, normalizeLinkInput, parseYoutubeId, pendingImageCount, postDocPoll, postDocText, POST_DOC_LIMITS, savableDoc,
+  coverCandidates, emptyPostDoc, isEmptyPostDoc, normalizeLinkInput, parseYoutubeId, pendingImageCount, postDocPoll, postDocText, POST_DOC_LIMITS, savableDoc,
   type PollAttrs, type PostDoc,
 } from '@/lib/postDoc';
 import { samePoll } from '@/lib/postPoll';
@@ -28,7 +28,7 @@ import { postEditorExtensions, insertBlocks, pollStorage, toggleCallout, toggleP
 import { DesktopToolbar, MobileToolbar, ToolButton } from './Toolbar';
 import { useFormatState } from './formatState';
 import PhotoTools from './PhotoTools';
-import { EditorDialog, PhotoChoiceDialog, PromptDialog, btnGhost, btnPrimary } from './EditorDialog';
+import { CoverDialog, EditorDialog, PhotoChoiceDialog, PromptDialog, btnGhost, btnPrimary } from './EditorDialog';
 import { activeUploadCount, fileProblem, onUploadDone, resetUploads, useActiveUploadCount, videoProblem } from './uploadStore';
 import { insertPhotos, insertVideos, photoRoom, reconcileUploads, replaceFigure, addToGallery, selectedMedia, videoRoom, type InsertMode } from './imageOps';
 import { backupKey, clearBackup, contentSig, moveBackup, readBackup, writeBackup, type PostBackup } from './postBackup';
@@ -45,7 +45,8 @@ import { pastedFiles } from '@/lib/pasteKind';
  * 화면: `Layout` 밖 전용 화면(상단바·하단 탭바·팝업 없음). 뿌리를 **보이는 영역**에 맞춰(useVisualViewport) 휴대폰 도구 막대가 자판 위에 붙는다.
  * 저장: 작업본(서버)에 자동 저장(lib/postAutosave) + 이 기기 보관(postBackup). 다른 기기·탭 충돌은 409 → 묻는다. 로그인이 풀리면
  *       로그아웃시키지 않고(axios skipAuthLogout) 묻는다. 배포 중 새로고침은 이 화면을 떠날 때까지 미룬다(swUpdate holdReload).
- * 등록: 발행 창 없이 [등록] — 탭·익명은 제목 위에서 고르고, 표지(목록 그림)는 늘 첫 사진, 요약은 서버가 뽑는다.
+ * 등록: 발행 창 없이 [등록] — 탭·익명은 제목 위에서 고르고, 요약은 서버가 뽑는다. 사진이 2장 이상이면 [등록]/[수정 완료] 뒤 '대표 사진' 창 하나가 뜬다
+ *       (2026-12-10 사용자 결정 — 목록·홈·공유 미리보기의 그림. 1장 이하면 창 없이 첫 사진. 쓰는 동안 사진마다 고르는 단추는 두지 않는다 — 고르는 곳은 올릴 때 하나).
  * 넣을 것(2026-11-13): 사진 · 동영상 파일(25MB, 유튜브는 주소를 붙여 넣을 때만) · 투표(한 글에 하나 — 표가 모인 투표를 고치면 질문·보기는 잠근다).
  *
  * ⚠️ 이 파일은 lazy 로만 불러온다(pages/CommunityWritePage) — 편집기(TipTap)는 읽는 사람에게 필요 없다.
@@ -59,6 +60,8 @@ interface DraftDto {
   rev: number; updatedAt: string; notice?: boolean; pollLocked?: boolean;
   /** 시리즈(2026-12-07, 규칙 94) — 고치는 글이면 서버가 글의 지금 시리즈를 싣는다 */
   seriesId?: number | null;
+  /** 대표 사진(2026-12-10) — 고치는 글이면 지금 대표 사진(고른 적 없으면 null = 첫 사진). '대표 사진' 창이 먼저 골라 둔다 */
+  cover?: string | null;
 }
 interface Initial {
   draftId: number | null; postId: number | null; rev: number; updatedAt: string | null;
@@ -66,6 +69,7 @@ interface Initial {
   /** 고치는 글의 투표에 이미 표가 있다(그 투표의 질문·보기는 잠근다) */
   pollLocked: boolean;
   seriesId: number | null;
+  cover: string | null;
 }
 interface Payload { title: string; doc: PostDoc; categoryId: number | null; anonymous: boolean; seriesId: number | null }
 
@@ -75,6 +79,7 @@ const fromDraft = (d: DraftDto): Initial => ({
   draftId: d.id, postId: d.postId, rev: d.rev, updatedAt: d.updatedAt, title: d.title ?? '', doc: d.doc ?? emptyPostDoc(),
   categoryId: d.categoryId, anonymous: !!d.anonymous, notice: !!d.notice, pollLocked: !!d.pollLocked,
   seriesId: d.anonymous ? null : d.seriesId ?? null,
+  cover: d.cover ?? null,
 });
 
 const CropDialog = lazy(() => import('./CropDialog'));
@@ -116,7 +121,7 @@ export default function PostEditorScreen({ postId }: { postId: number | null }) 
             if (alive) { setTarget(null); setParams((p) => { p.delete('draft'); return p; }, { replace: true }); }
           }
         } else if (alive) {
-          setInitial({ draftId: null, postId: null, rev: 0, updatedAt: null, title: '', doc: emptyPostDoc(), categoryId: null, anonymous: false, notice: false, pollLocked: false, seriesId: null });
+          setInitial({ draftId: null, postId: null, rev: 0, updatedAt: null, title: '', doc: emptyPostDoc(), categoryId: null, anonymous: false, notice: false, pollLocked: false, seriesId: null, cover: null });
         }
       } catch (e: unknown) {
         const r = (e as { response?: { status?: number; data?: { error?: string } } })?.response;
@@ -179,6 +184,7 @@ type Dialog =
   | { kind: 'alt'; pos: number; alt: string }
   | { kind: 'photos'; files: File[]; at?: number }
   | { kind: 'crop'; pos: number; src: string }
+  | { kind: 'cover'; photos: string[]; pick: string }
   | { kind: 'discard' };
 type FileTarget = { kind: 'insert'; at?: number } | { kind: 'gallery'; pos: number } | { kind: 'replace'; pos: number };
 
@@ -240,6 +246,8 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   const anonRef = useRef(anonymous);
   const seriesRef = useRef(seriesId);
   const seriesTouched = useRef(false);
+  // 대표 사진 — 고치는 글은 지금 대표 사진, 창에서 고르면 그 사진(올리기가 실패해 다시 누를 때 그대로 골라 둔다)
+  const coverRef = useRef<string | null>(initial.cover);
   const lastErrorRef = useRef<string | null>(null);
   const controller = useRef<AutosaveController<Payload> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -664,7 +672,8 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
     goBack();
   };
 
-  const publish = async () => {
+  /** @param chosenCover '대표 사진' 창에서 고른 사진 — 사진이 2장 이상이면 먼저 창을 띄우고, 고르면 이 값으로 다시 부른다 */
+  const publish = async (chosenCover?: string) => {
     const ed = editorRef.current;
     const c = controller.current;
     if (!ed || publishing) return;
@@ -676,6 +685,15 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
     const doc = savableDoc(json);
     if (isEmptyPostDoc(doc)) { toast.error('내용을 입력해 주세요.'); ed.commands.focus('end'); return; }
     if (tab && !tab.canWrite && tab.id !== initial.categoryId) { toast.error(`‘${tab.name}’ 탭에는 쓸 수 없어요.`); return; }
+    // 대표 사진(2026-12-10) — 사진이 2장 이상일 때만 고른다(1장 이하면 고를 게 없다 — 서버도 첫 사진). 창에서 고르면 그 사진으로 다시 이 함수를 부른다.
+    // 동영상은 고르지 않는다(문서의 사진만 — 서버 images 와 같은 목록)
+    const photos = coverCandidates(doc);
+    if (photos.length > 0 && (chosenCover === undefined || !photos.includes(chosenCover))) {
+      const prev = coverRef.current;
+      setDialog({ kind: 'cover', photos, pick: prev && photos.includes(prev) ? prev : photos[0] });
+      return;
+    }
+    const cover = photos.length > 0 ? chosenCover ?? null : null;
     // 표가 모인 투표를 뺐거나 새 투표로 바꿨으면 — 올리면 그 표가 사라진다. 묻고 올린다
     if (lockedPoll.current) {
       const now = postDocPoll(doc);
@@ -690,7 +708,7 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
       const anon = anonAllowed ? anonRef.current : false;
       // 익명이면 시리즈는 없다 — 고치는 글은 여기서 시리즈를 바꿨을 때만 보낸다(글 화면·시리즈 관리에서 바꾼 것을 옛 값으로 덮지 않게)
       const series = anon ? null : seriesRef.current;
-      const body = { title: t, doc, categoryId: catRef.current, anonymous: anon, ...(!postId || seriesTouched.current ? { seriesId: series } : {}) };
+      const body = { title: t, doc, categoryId: catRef.current, anonymous: anon, cover, ...(!postId || seriesTouched.current ? { seriesId: series } : {}) };
       let id = postId;
       if (postId) {
         await api.patch(`/community/${postId}`, body, { ...NET, timeout: 30_000 });
@@ -1056,6 +1074,15 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
             }}
           />
         </Suspense>
+      )}
+      {dialog?.kind === 'cover' && (
+        <CoverDialog
+          photos={dialog.photos}
+          initial={dialog.pick}
+          submitText={postId ? '수정 완료' : '등록'}
+          onClose={() => setDialog(null)}
+          onSubmit={(src) => { coverRef.current = src; setDialog(null); void publish(src); }}
+        />
       )}
       {dialog?.kind === 'discard' && (
         <EditorDialog title={postId ? '고친 것을 버릴까요?' : '쓰던 글을 버릴까요?'} onClose={() => setDialog(null)} footer={<>

@@ -2,14 +2,16 @@
  * 휴대폰·앱 홈의 탭 (2026-11-14 사용자 결정) — 배너 아래 칸들을 한 줄 탭으로 바꿔 한 번에 한 칸만 보인다.
  * 지금 휴대폰 홈은 칸이 세로로 이어져 3,225px(화면 3.8장)이었다. PC 홈은 그대로다.
  *
- * - 순서는 사용자가 정했다: **ArtWorks · ArtStory · 인기글 · 마감임박 공모**.
+ * - 순서는 사용자가 정했다: **ArtWorks · ArtStory · 인기글 · 칼럼**.
+ *   ⚠️ 2026-12-10 사용자 결정으로 넷째 '마감임박 공모'를 빼고 그 자리에 '칼럼'(규칙 96) — 마감임박 공모는 **PC 홈에만** 남는다.
+ *   옛 기록 state 의 `homeTab: 'closing'` 은 탭 줄에 없으니 첫 탭으로 열린다(`resolveHomeTab`).
  * - **진행중인 전시·주목할 갤러리는 '일단' 탭에서 뺐다**(사용자 결정) — PC 홈에는 그대로 있다.
  * - 칸 제목이 곧 탭 이름이다. 칸 안의 제목 줄은 빼고, 제목 옆 단추만 칸 맨 위 오른쪽에 남긴다(`HomeTabHead`).
  * - ArtStory 칸은 카드 **두 줄**(위→아래→다음 칸 순, 옆으로 함께 민다) — 한 줄이면 아래가 허했다(사용자 지적).
  * - 빈 칸은 탭도 없다. 늘 있는 칸(작품·소식·인기글)은 비었다고 알려 오기 전까지 보이고,
- *   빌 수 있는 칸(마감임박 공모)은 **내용이 있다고 알려 온 뒤에만** 보인다 — 나타났다 사라지는 탭이 없게.
+ *   빌 수 있는 칸(칼럼 — 탭이 없거나 글이 없을 수 있다)은 **내용이 있다고 알려 온 뒤에만** 보인다 — 나타났다 사라지는 탭이 없게.
  */
-export type HomeTabId = 'works' | 'story' | 'popular' | 'closing';
+export type HomeTabId = 'works' | 'story' | 'popular' | 'column';
 
 export interface HomeTab {
   id: HomeTabId;
@@ -22,7 +24,7 @@ export const HOME_TABS: readonly HomeTab[] = [
   { id: 'works', label: 'ArtWorks', optional: false },
   { id: 'story', label: 'ArtStory', optional: false },
   { id: 'popular', label: '인기글', optional: false },
-  { id: 'closing', label: '마감임박 공모', optional: true },
+  { id: 'column', label: '칼럼', optional: true },
 ];
 
 /** 칸마다 비었는가 — 아직 답이 안 온 칸은 없다(undefined) */

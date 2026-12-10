@@ -1,0 +1,7 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-10T11:20:00Z"},"title":"홈 칼럼 칸 목업","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1440,"h":1180,"title":"PC 홈 — ArtStory 반 + 칼럼 반"},
+"Now.dc.html":{"x":0,"y":1300,"w":1440,"h":560,"title":"지금 — ArtStory 줄(로컬 화면, 실서버도 소식 1개)"},
+"Mobile.dc.html":{"x":1520,"y":0,"w":390,"h":844,"title":"휴대폰 홈 — 마감임박 공모 자리에 칼럼"}
+},
+"order":["Main.dc.html","Now.dc.html","Mobile.dc.html"],"notes":{},"designSystems":[]}

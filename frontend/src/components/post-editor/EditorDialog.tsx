@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import Thumb from '@/components/shared/Thumb';
 import type { InsertMode } from './imageOps';
 
 /**
@@ -113,6 +115,48 @@ export function PhotoChoiceDialog({ count, onChoose, onClose }: { count: number;
           <span className="flex flex-col gap-[3px]"><span className="flex gap-[3px]">{bar(28, 1.3, true)}{bar(28, 0.8, true)}{bar(28, 1, true)}</span><span className="flex gap-[3px]">{bar(28, 1.2, true)}{bar(28, 1, true)}</span></span>)}
         {opt('slide', '넘겨 보기', '한 장씩 옆으로 넘겨요. 과정 사진에 좋아요',
           <span className="block"><span className="flex gap-[3px] overflow-hidden">{bar(44, 4)}{bar(44, 1)}</span><span className="mt-1.5 flex justify-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-gray-900" /><span className="h-1.5 w-1.5 rounded-full bg-gray-300" /><span className="h-1.5 w-1.5 rounded-full bg-gray-300" /></span></span>)}
+      </div>
+    </EditorDialog>
+  );
+}
+
+/**
+ * 대표 사진 고르기(2026-12-10, 사용자: "사진이 여러 개일 경우 대표사진 — 글 다 쓰고 올리기 할 때 사진 여러 개인 경우만 선택하는 게 뜨도록") —
+ * [등록]/[수정 완료]를 누르면 사진이 **2장 이상일 때만** 뜬다. 고른 사진이 목록·홈 칼럼 칸·공유 미리보기의 그림이 된다(서버 `Post.cover`).
+ * 처음 골라 둔 사진은 고치는 글이면 지금 대표 사진, 아니면 첫 사진. 동영상은 고를 수 없다(문서의 사진만).
+ * 진짜 라디오(`input type=radio`) — 방향키로 옮기고 화면 낭독기가 '사진 2, 3개 중 2번째'로 읽는다. 설명 문구는 두지 않는다.
+ */
+export function CoverDialog({ photos, initial, submitText, onSubmit, onClose }: {
+  photos: string[]; initial: string; submitText: string; onSubmit: (src: string) => void; onClose: () => void;
+}) {
+  const [pick, setPick] = useState(photos.includes(initial) ? initial : photos[0]);
+  const name = useId();
+  const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // 창이 뜨면 고른 사진에 포커스 — 뒤의 편집기에 키가 들어가지 않게
+  useEffect(() => { box.current?.querySelector<HTMLInputElement>('input:checked')?.focus(); }, []);
+  return (
+    <EditorDialog
+      title="대표 사진"
+      labelledBy={titleId}
+      onClose={onClose}
+      footer={<>
+        <button type="button" className={btnGhost} onClick={onClose}>취소</button>
+        <button type="button" className={btnPrimary} onClick={() => onSubmit(pick)} data-cover-submit>{submitText}</button>
+      </>}
+    >
+      <div ref={box} role="radiogroup" aria-labelledby={titleId} data-cover-picker className="grid grid-cols-3 gap-2">
+        {photos.map((src, i) => (
+          <label key={src} className="relative block aspect-[4/3] cursor-pointer overflow-hidden bg-gray-100">
+            <input type="radio" name={name} value={src} checked={src === pick} onChange={() => setPick(src)}
+              aria-label={`사진 ${i + 1}`} className="peer sr-only" />
+            <Thumb src={src} size="list" alt="" className="h-full w-full object-cover" />
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 border-[3px] border-transparent peer-checked:border-gray-900 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gray-900" />
+            {src === pick && (
+              <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-white"><Check size={14} strokeWidth={3} /></span>
+            )}
+          </label>
+        ))}
       </div>
     </EditorDialog>
   );

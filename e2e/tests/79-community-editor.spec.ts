@@ -5,7 +5,7 @@ import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng, pasteC
 
 /**
  * 커뮤니티 블로그형 글쓰기 (2026-11-13, 규칙 80) — 눌러서 무슨 일이 나는가.
- *  A 필진 탭: 필진이 아니면 고를 수 없다 → 관리자가 [탭 관리 → 필진]에서 넣으면 쓴다 → 사진 모음 · 실명만 · 이웃 알림 · 카드 목록
+ *  A 필진 탭: 필진이 아니면 고를 수 없다 → 관리자가 [탭 관리 → 필진]에서 넣으면 쓴다 → 사진 모음 · [등록] 뒤 '대표 사진'(2장 이상, 2026-12-10) · 실명만 · 이웃 알림 · 카드 목록(고른 사진)
  *  B 자동 저장: 쓰면 저장되고 새로고침해도 그대로 · 새 글 화면에서 [쓰던 글 → 이어 쓰기]
  *  C 두 곳에서 같은 글: 나중 쪽에 "다른 곳에서 고친 내용" — 말없이 덮어쓰지 않는다
  *  D 고치기: 고친 내용이 글 화면에 바로 보이고, 고치는 동안의 작업본은 남지 않는다
@@ -89,6 +89,14 @@ test.describe('A 필진 탭', () => {
     await expect(page.locator('[data-post-editor] .post-gallery-cell img')).toHaveCount(2, { timeout: 30000 });
     await expect(page.locator('[data-post-editor]')).not.toContainText('올리는 중', { timeout: 30000 });
     await page.getByRole('button', { name: '등록', exact: true }).click();
+    // 사진이 2장 이상이면 '대표 사진' 창(2026-12-10) — 처음엔 첫 사진, 둘째를 고르면 목록 카드 그림이 그 사진
+    const coverDialog = page.getByRole('dialog', { name: '대표 사진' });
+    await expect(coverDialog).toBeVisible();
+    await expect(coverDialog.getByRole('radio')).toHaveCount(2);
+    await expect(coverDialog.getByRole('radio', { name: '사진 1' })).toBeChecked();
+    await coverDialog.locator('label').nth(1).click();
+    await expect(coverDialog.getByRole('radio', { name: '사진 2' })).toBeChecked();
+    await coverDialog.getByRole('button', { name: '등록', exact: true }).click();
     await page.waitForURL(/\/community\/\d+$/, { timeout: 20000 });
     const postId = Number(page.url().split('/').pop());
 
@@ -96,16 +104,19 @@ test.describe('A 필진 탭', () => {
     await expect(page.getByRole('navigation', { name: '경로' })).toContainText(name);
     await expect(page.locator('[data-post-body] .post-gallery-cell img')).toHaveCount(2);
     await expect(page.getByText('글을 올렸어요')).toBeVisible();
+    const fileName = (src: string | null) => (src ?? '').split(/[?#]/)[0]!.split('/').pop();
+    const secondPhoto = fileName(await page.locator('[data-post-body] .post-gallery-cell img').nth(1).getAttribute('src'));
 
     // 6) 이웃(artist2)에게 알림 — 그 글로
     const notes = await (await c.get(`${API}/notifications`, { headers: authHeader(tokenFor('artist2')) })).json();
     expect(notes.some((n: { type: string; linkUrl: string }) => n.type === 'POST_NEW' && n.linkUrl === `/community/${postId}`)).toBe(true);
 
-    // 7) 그 탭 목록은 카드 — 표지 사진과 제목
+    // 7) 그 탭 목록은 카드 — 고른 대표 사진(둘째)과 제목
     await page.goto(`/community?tab=${tab.slug}`);
     const list = page.getByRole('region', { name: '글 목록' });
     await expect(list.getByText(title)).toBeVisible({ timeout: 15000 });
     await expect(list.locator('a', { hasText: title }).locator('img')).toHaveCount(1);
+    expect(fileName(await list.locator('a', { hasText: title }).locator('img').getAttribute('src')), '목록 그림이 고른 대표 사진이 아니다').toBe(secondPhoto);
     await expect(page.getByText('필진의 작업 이야기')).toBeVisible();
     await ctx.close();
 

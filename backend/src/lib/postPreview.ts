@@ -70,6 +70,23 @@ export function findColumnTab() {
   });
 }
 
+/**
+ * 홈 칼럼 칸이 보여 줄 탭(2026-12-10, 규칙 96) — '회원만 읽기' 스위치가 적어 둔 탭이 먼저(이름을 바꿔도 따라간다),
+ * 없으면(꺼짐 · 적어 둔 탭이 지워짐) 이름이 '칼럼'인 탭. 숨긴 탭이면 null.
+ * ⚠️ 규칙 95 와 **같은 판정**이어야 한다 — 홈이 가리키는 칼럼과 '회원만 읽기'가 걸리는 칼럼이 달라지면 안 된다. 화면은 탭 이름으로 찾지 않는다.
+ */
+export async function activeColumnTab(): Promise<{ id: number; name: string; slug: string } | null> {
+  const select = { id: true, name: true, slug: true, active: true } as const;
+  const id = await membersOnlyTabId();
+  const stored = id ? await prisma.postCategory.findUnique({ where: { id }, select }) : null;
+  const tab = stored ?? await prisma.postCategory.findFirst({
+    where: { name: MEMBERS_ONLY_TAB_NAME },
+    orderBy: [{ active: 'desc' }, { id: 'asc' }],
+    select,
+  });
+  return tab && tab.active ? { id: tab.id, name: tab.name, slug: tab.slug } : null;
+}
+
 /** 개발자 도구 카드가 보여 줄 것 — 켜져 있는가 · 대상 탭(켜져 있으면 적어 둔 탭, 아니면 켜면 걸릴 탭 — 없으면 null) */
 export async function membersOnlyState(): Promise<{ on: boolean; tab: { id: number; name: string } | null }> {
   const id = await membersOnlyTabId();

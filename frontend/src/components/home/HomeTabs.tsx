@@ -4,12 +4,13 @@ import PageTabBar from '@/components/shared/PageTabBar';
 import StoryRail from '@/components/story/StoryRail';
 import ArtWorks from './ArtWorks';
 import PopularPosts from './PopularPosts';
-import ClosingSoonExhibitions from './ClosingSoonExhibitions';
+import HomeColumn from './HomeColumn';
 import { homeTabFromState, resolveHomeTab, visibleHomeTabs, type HomeTabEmpty, type HomeTabId } from '@/lib/homeTabs';
 
 /**
  * 휴대폰·앱 홈 — 배너 아래 칸들을 탭 한 줄로 (2026-11-14 사용자 결정, `lib/homeTabs.ts`). PC 홈은 `HomePage` 가 칸을 그대로 늘어놓는다.
- * 탭은 ArtWorks · ArtStory · 인기글 · 마감임박 공모 — 진행중인 전시·주목할 갤러리는 '일단' 뺐다(PC 에만).
+ * 탭은 ArtWorks · ArtStory · 인기글 · 칼럼 — 진행중인 전시·주목할 갤러리는 '일단' 뺐다(PC 에만).
+ * 넷째는 2026-12-10 부터 칼럼(규칙 96) — 그 전 '마감임박 공모'는 휴대폰 홈에서 뺐다(PC 에만).
  *
  * - ⚠️ 칸은 **모두 한 번만 띄워 두고** 고른 칸만 보인다(나머지는 `hidden`). 탭을 오갈 때마다 다시 띄우면 ArtWorks 가 새 시드로
  *   다른 작품을 받아 오고(되돌아왔는데 작품이 바뀐다) 소식 줄이 보던 자리를 잃는다. 숨긴 칸의 사진은 lazy 라 보일 때 받는다.
@@ -26,7 +27,7 @@ export default function HomeTabs() {
   // 칸마다 한 번 만들어 둔다 — 칸의 알리는 효과가 매번 다시 돌지 않게
   const report = useMemo(() => {
     const make = (id: HomeTabId) => (e: boolean) => setEmpty((p) => (p[id] === e ? p : { ...p, [id]: e }));
-    return { works: make('works'), story: make('story'), closing: make('closing') };
+    return { works: make('works'), story: make('story'), column: make('column') };
   }, []);
   const tabs = visibleHomeTabs(empty);
   const active = resolveHomeTab(homeTabFromState(location.state), tabs);
@@ -82,7 +83,7 @@ export default function HomeTabs() {
         {/* 소식은 두 줄 — 한 줄이면 칸 아래가 허했다(2026-11-14 사용자 지적) */}
         {panel('story', <StoryRail bare rows={2} onEmpty={report.story} />)}
         {panel('popular', <PopularPosts bare />)}
-        {panel('closing', <ClosingSoonExhibitions bare onEmpty={report.closing} />)}
+        {panel('column', <HomeColumn bare onEmpty={report.column} />)}
       </div>
     </div>
   );
