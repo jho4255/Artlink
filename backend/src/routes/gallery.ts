@@ -178,7 +178,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     }
 
     // 상세 조회수 증가 (Admin 통계용, 비-관리자/비-소유자만)
-    await bumpViewCount('gallery', gallery.id, gallery.ownerId, req.user);
+    await bumpViewCount('gallery', gallery.id, gallery.ownerId, req.user, req.get('user-agent'));
 
     // 아트링크(Admin) 주최 공모 중 이 갤러리가 운영을 위임받은 것도 함께 보여준다.
     // 실제로 이 갤러리가 운영하는 공고이므로 갤러리 페이지에 없으면 관람객이 찾지 못한다.

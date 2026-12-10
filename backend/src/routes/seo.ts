@@ -7,21 +7,27 @@
  * `NODE_ENV` 조건 밖에서 등록한다 — dist/가 필요 없는 순수 데이터 응답이라
  * 기존 supertest 스위트로 그대로 검증된다.
  *
- * 노출 대상: 승인(APPROVED)된 갤러리/공모/전시 + 탈퇴하지 않은 작가의 포트폴리오(이미지 1장 이상).
+ * 노출 대상: 승인(APPROVED)된 갤러리/공모/전시 + 탈퇴하지 않은 작가의 포트폴리오(이미지 1장 이상) + 커뮤니티 실명 글.
  * 실패 시에도 정적 URL만 담은 **유효한** sitemap을 반환한다(503로 죽이지 않음).
+ *
+ * ⚠️⚠️ robots.txt 에 `/api` 를 다시 넣지 말 것 (2026-12-10, 규칙 97) — 화면은 먼저 뜬 뒤 `/api` 로 내용을 받는다.
+ *    구글은 robots.txt 를 지키며 화면을 그리므로, 막아 두면 상세가 전부 '공모를 찾을 수 없습니다'·'글을 찾을 수 없습니다'로 그려져
+ *    없는 페이지(soft 404)로 빠진다. 2026-08 부터 넉 달 동안 그랬다(공모명·칼럼 제목으로 검색해도 안 나온다는 신고로 발견).
+ *    API 응답 자체가 검색 결과에 뜨지 않게 하는 건 `index.ts` 의 `X-Robots-Tag: noindex` 가 맡는다.
  */
 import { Router } from 'express';
 import prisma from '../lib/prisma';
 import logger from '../lib/logger';
-import { baseUrl } from '../lib/seoMeta';
+import { baseUrl, publicExhibitionWhere, PAGE_PATHS } from '../lib/seoMeta';
 
 const router = Router();
 
-/** 로그인/개인 영역은 색인 제외 */
-const DISALLOW = ['/mypage', '/messages', '/login', '/auth', '/api', '/operations'];
+/** 로그인/개인 영역은 색인 제외. ⚠️ `/api` 는 넣지 않는다(위 머리말 — 구글이 화면을 못 그린다) */
+const DISALLOW = ['/mypage', '/messages', '/login', '/auth', '/operations'];
 
-/** 공개 정적 페이지 */
-const STATIC_PATHS = ['/', '/galleries', '/exhibitions', '/shows', '/explore', '/terms', '/privacy'];
+/** 공개 정적 페이지 — 목록 화면(제목·설명은 `seoMeta.ts PAGE_META`) + 약관.
+ *  `/explore` 는 다른 주소로 넘기기만 해서 뺐다(사이트맵에 넘기는 주소를 싣지 않는다). */
+const STATIC_PATHS = [...PAGE_PATHS, '/terms', '/privacy'];
 
 const SITEMAP_TTL_MS = 10 * 60 * 1000;
 const SITEMAP_FALLBACK_TTL_MS = 60 * 1000;
@@ -86,45 +92,51 @@ router.get('/sitemap.xml', async (_req, res) => {
 
   try {
     const approved = { status: 'APPROVED' as const };
+    // ⚠️ 갤러리·공모·전시·글은 `lastmod` 를 싣지 않는다(2026-12-10) — 상세를 열 때마다 조회수를 올리고, Prisma 의 `@updatedAt` 이
+    //    그때마다 바뀐다(실서버: 갤러리 13곳 전부 '12월 수정'). 틀린 수정일을 계속 주면 구글이 이 사이트의 lastmod 를 통째로 무시한다.
+    //    작품을 고쳐야 바뀌는 포트폴리오만 싣는다. 순서는 최근 것부터(id) — 상한 5,000 에 걸려도 새 것이 남게.
     const [galleries, exhibitions, shows, portfolios, posts] = await Promise.all([
       prisma.gallery.findMany({
         where: approved,
-        select: { id: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        select: { id: true, handle: true },
+        orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
+      // 갤러리 없이 연 아트링크 주최 공모도 싣는다(2026-12-10 — 그 전엔 `gallery: approved` 가 빼서 실서버 공모 48개 중 31개가 빠졌다)
       prisma.exhibition.findMany({
-        where: { ...approved, gallery: approved },
-        select: { id: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        where: publicExhibitionWhere,
+        select: { id: true },
+        orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
       prisma.show.findMany({
         where: { ...approved, gallery: approved },
-        select: { id: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        select: { id: true },
+        orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
       prisma.portfolio.findMany({
         where: { user: { deletedAt: null }, images: { some: {} } },
-        select: { userId: true, updatedAt: true },
+        select: { userId: true, updatedAt: true, user: { select: { handle: true } } },
         orderBy: { updatedAt: 'desc' },
         take: MAX_URLS,
       }),
-      // 커뮤니티 필진 글(2026-11-13) — 정보글은 검색 유입의 원천이다. 잡담·익명 질문은 싣지 않는다
+      // 커뮤니티 글 — 익명 글만 뺀다(2026-12-10). 그 전엔 '필진 탭' 글만이었는데 실서버 탭은 전부 '누구나 쓰기'라 0개였다.
+      // 숨긴 탭의 글은 싣지 않는다.
       prisma.post.findMany({
-        where: { anonymous: false, category: { writePolicy: 'writers', active: true } },
-        select: { id: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        where: { anonymous: false, category: { active: true } },
+        select: { id: true },
+        orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
     ]);
 
-    for (const g of galleries) entries.push({ loc: `${base}/galleries/${g.id}`, lastmod: g.updatedAt });
-    for (const e of exhibitions) entries.push({ loc: `${base}/exhibitions/${e.id}`, lastmod: e.updatedAt });
-    for (const s of shows) entries.push({ loc: `${base}/shows/${s.id}`, lastmod: s.updatedAt });
-    for (const p of portfolios) entries.push({ loc: `${base}/portfolio/${p.userId}`, lastmod: p.updatedAt });
-    for (const p of posts) entries.push({ loc: `${base}/community/${p.id}`, lastmod: p.updatedAt });
+    // 주소는 그 페이지의 대표 주소(canonical — seoMeta 가 적는 것)와 같게: 핸들이 있으면 `/@핸들`
+    for (const g of galleries) entries.push({ loc: `${base}${g.handle ? `/@${g.handle}` : `/galleries/${g.id}`}` });
+    for (const e of exhibitions) entries.push({ loc: `${base}/exhibitions/${e.id}` });
+    for (const s of shows) entries.push({ loc: `${base}/shows/${s.id}` });
+    for (const p of portfolios) entries.push({ loc: `${base}${p.user.handle ? `/@${p.user.handle}` : `/portfolio/${p.userId}`}`, lastmod: p.updatedAt });
+    for (const p of posts) entries.push({ loc: `${base}/community/${p.id}` });
   } catch (err) {
     degraded = true;
     logger.warn('SEO', `sitemap DB 조회 실패 — 정적 경로만 반환: ${(err as Error).message}`);

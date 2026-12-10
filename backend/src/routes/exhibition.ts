@@ -1122,7 +1122,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     }
 
     // 상세 조회수 증가 (Admin 통계용, 비-관리자/비-소유자만)
-    await bumpViewCount('exhibition', exhibition.id, exhibitionOwner(exhibition)?.ownerId, req.user);
+    await bumpViewCount('exhibition', exhibition.id, exhibitionOwner(exhibition)?.ownerId, req.user, req.get('user-agent'));
 
     // 이 작가가 이미 지원했는가(2026-09-27) — 없으면 화면이 지원한 뒤에도 [지원하기]를 그대로 띄워, 지원서를 다 쓰고 나서야
     // '이미 지원한 공모입니다' 400 을 받았다. 본인 것만 조회하므로 남의 지원 여부는 섞이지 않는다.

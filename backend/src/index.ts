@@ -50,7 +50,7 @@ import pushRoutes from './routes/push';
 import homepageInquiryRoutes from './routes/homepageInquiry';
 import fontRoutes from './routes/fonts';
 import seoRoutes from './routes/seo';
-import { createSeoHandler, createTemplateLoader, SEO_RATE_LIMITED } from './lib/seoMeta';
+import { createSeoHandler, createTemplateLoader, SEO_RATE_LIMITED, PAGE_PATHS } from './lib/seoMeta';
 import type { SeoKind } from './lib/seoMeta';
 
 // ===== 전역 에러 핸들러: 프로세스 크래시 방지 =====
@@ -159,6 +159,9 @@ if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_RATE_LIMIT !== 'true'
 // (개별 라우트가 이후 res.setHeader로 재지정하면 그 값이 우선 — 예: 업로드 이미지 max-age)
 app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  // API 응답(JSON)은 검색 결과에 싣지 않는다(2026-12-10, 규칙 97). ⚠️ robots.txt 로 막지 말 것 — 구글은 robots.txt 를 지키며 화면을 그려서,
+  // 막으면 상세가 전부 '찾을 수 없습니다'로 그려져 검색에서 빠진다(그래서 넉 달 동안 공모·칼럼이 구글에 안 나왔다). 이 표시는 화면을 그리는 데는 쓰게 둔다.
+  res.set('X-Robots-Tag', 'noindex');
   next();
 });
 
@@ -277,6 +280,11 @@ if (process.env.NODE_ENV === 'production') {
   ];
   for (const [route, kind] of SEO_ROUTES) {
     app.get(route, seoLimiter, createSeoHandler(kind, loadSeoTemplate));
+  }
+  // 홈·목록 화면의 검색용 제목(2026-12-10, 규칙 97) — `/`·`/exhibitions`·`/galleries`·`/shows`·`/artists`·`/community`(seoMeta PAGE_META).
+  // DB 를 안 보므로 위 한도(seoLimiter)에 넣지 않는다 — 가장 많이 열리는 홈이 상세 화면의 주입 몫(10분 800)을 먹지 않게.
+  for (const route of PAGE_PATHS) {
+    app.get(route, createSeoHandler('page', loadSeoTemplate));
   }
 
   app.get('/{*path}', (_req, res) => {

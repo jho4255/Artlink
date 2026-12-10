@@ -1,10 +1,12 @@
 import prisma from './prisma';
+import { isBotUserAgent } from './bot';
 
 type Viewer = { id: number; role: string } | undefined;
 
 /**
  * 상세 페이지 조회수 증가 (Admin 통계용).
  * - 관리자(ADMIN)와 해당 콘텐츠 소유자(owner)의 조회는 카운트하지 않아 통계 왜곡을 방지한다.
+ * - 검색 로봇도 세지 않는다(2026-12-10, 규칙 97) — robots.txt 가 `/api` 를 열어 둬서 구글이 화면을 그리며 이 상세를 부른다.
  * - best-effort: 증가 실패가 상세 조회 응답을 막지 않도록 예외를 삼킨다.
  */
 export async function bumpViewCount(
@@ -12,9 +14,12 @@ export async function bumpViewCount(
   id: number,
   // 주인이 없을 수 있다 — 아트링크가 갤러리를 안 끼고 여는 공모(2026-09-10). 그럼 '본인 조회 제외'가 없을 뿐이다.
   ownerId: number | null | undefined,
-  viewer: Viewer
+  viewer: Viewer,
+  // 요청의 User-Agent — 부르는 곳은 `req.get('user-agent')` 를 그대로 넘긴다
+  userAgent?: string,
 ): Promise<void> {
   if (viewer && (viewer.role === 'ADMIN' || viewer.id === ownerId)) return;
+  if (isBotUserAgent(userAgent)) return;
   try {
     await (prisma[model] as any).update({
       where: { id },

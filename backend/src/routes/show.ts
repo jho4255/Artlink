@@ -193,7 +193,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     }
 
     // 상세 조회수 증가 (Admin 통계용, 비-관리자/비-소유자만)
-    await bumpViewCount('show', show.id, (show.gallery as any).owner?.id, req.user);
+    await bumpViewCount('show', show.id, (show.gallery as any).owner?.id, req.user, req.get('user-agent'));
 
     // maskGallery로 Instagram 토큰 등 서버 전용 비밀 제거 (공개 엔드포인트)
     const { owner, ...galleryRest } = show.gallery as any;

@@ -30,6 +30,7 @@ ArtLink — 갤러리-아티스트 매칭 모바일웹 플랫폼 (PWA). 3가지 
 | `.claude/rules/admin.md` | 관리자 화면 · 통계 · 1:1 문의 알림 | 58, 64, 78, 89 |
 | `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드 앱 · 카카오 | 52, 66, 79, 86 |
 | `.claude/rules/images.md` | 업로드 이미지 · 썸네일 | 21b, 55 |
+| `.claude/rules/seo.md` | 검색 노출(robots · 사이트맵 · 페이지 제목) · 로봇 거르기(조회수·방문 통계) | 97 (마커는 이 파일 25) |
 | `.claude/rules/ui-scenarios.md` | 유저 시나리오 · 공통 화면(Navbar·하단 탭바·마이페이지) | '유저 시나리오 및 UI 로직 상세' 절 |
 
 ## Commands
@@ -93,7 +94,9 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 
 ## Testing
 
-- **테스트 수**(2026-12-10): Backend 2035 (supertest, `artlink_test` DB 순차) · Frontend 2058 (jsdom) · E2E 556(11-30 기준 — 그 뒤 `93`·`94` 스펙 6 · 12-10 `81` 3·`13` 1 추가). 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
+- **테스트 수**(2026-12-11): Backend 2053 (supertest, `artlink_test` DB 순차) · Frontend 2060 (jsdom) · E2E 556(11-30 기준 — 그 뒤 `93`·`94` 스펙 6 · 12-10 `81` 3·`13` 1 추가). 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
+  ⚠️ `selection-deadline` 의 '선정 마감일 당일' 1건은 **로컬에서 KST 0~9시에 돌리면 실패한다**(코드 결함 아님, 2026-12-11 확인) — 로컬 Postgres 시간대가 `Asia/Seoul` 이고
+  Prisma 는 raw SQL 의 Date 를 `timestamptz` 로 보내 `timestamp` 칸이 9시간 당겨 읽히는데, 그 테스트만 '지금 시각'을 마감일로 넣는다. 실제 마감일은 날짜만(UTC 0시)이라 어느 시간대에서도 맞게 판정된다.
 - 전체 실행 기준선: 실패는 `12`(FAQ 복원 전 스펙) 1개·`53`(핸들 주소 2개, 실행 순서 의존 — 2026-11-14 고쳤다, 전체 실행 재확인 전) 뿐 — 2026-11-13 445개 중 435 통과 · 4 건너뜀 · 그 밖의 실패 3개는 아래 두 ⚠️ 와 `59` 위치자로 고쳤다. (옛 주의 '전체 실행 전에 백엔드를 새로 띄울 것'의 이유였던 조회수 '30분 안 같은 사람' 기억은 2026-12-06 에 없앴다 — 커뮤니티 조회수는 화면을 열 때마다 센다.) ⚠️ 읽은 알림은 안 읽은 알림 뒤로 가므로(벨은 10줄) 알림을 다시 누르는 스펙은 시작할 때 `read-all` 할 것(`78` B — 전체 실행에선 작가 계정에 안 읽은 알림이 99개 넘게 쌓인다). ⚠️ E2E 의 `DATABASE_URL` 에 Prisma 전용 옵션(`?connection_limit=…`)을 붙이지 말 것 — `38`·`56` 이 그 주소로 `psql` 을 불러 'invalid URI query parameter' 로 실패한다. 그 밖에 `62` F(프로필 탭 주소 칸)가 가끔 흔들린다: 프로필 탭이 `/auth/me` 응답으로 입력 칸을 다시 채워, 응답이 늦으면 먼저 친 글자를 덮는 옛 경쟁 — 다시 돌리면 통과
 - ⚠️ **훅은 `if (isLoading) return` 위에** — `__tests__/hooksBeforeReturn.test.ts` 가 소스를 훑어 막는다. 2026-09-19 배포에서 아래에 둔 훅 때문에
   작가 홈페이지 전체가 React #310 으로 죽었는데 jsdom 은 로딩 분기를 안 지나 못 잡았다. **배포 후 스모크는 데이터가 늦게 오는 화면을 포함할 것.**
@@ -151,7 +154,7 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 23. **공개 상세 라우트는 `status !== 'APPROVED'` 를 먼저 막을 것** — 목록만 거르고 상세를 열어두면 목록에 없는 심사중·반려 항목이 **주소로 id 만 치면 비로그인에게 다 보인다**(2026-08-15 수정). 당사자·Admin 만 열고 **404**로 응답(403은 존재를 알려준다). 탈퇴(WITHDRAWN)는 Admin 전용 유지. 새 공개 상세를 만들면 `private-detail.test.ts` 에 케이스를 추가할 것
 24. **공개 목록에 마감분을 노출할 땐 `status: 'APPROVED'` 를 절대 빼지 말 것** — `GET /exhibitions?scope=closed`(마감된 공고 탭)는 수동마감·전시종료·마감일경과를 모으는데, 승인 필터가 빠지면 심사중·반려·탈퇴 공모가 **공개된다**(23번과 같은 사고). 검색어가 있으면 `where.OR` 가 `AND` 로 감싸지므로 scope 조건이 유지되는지 함께 확인할 것.
     **상세의 지원 차단을 마감일로만 판정하지 말 것** — `recruitmentClosed`/`ended` 를 빼면 마감일이 남은 채 마감된 공고에 [지원하기]가 뜬다(`?apply=1` 자동 오픈 경로 포함). 서버는 4중으로 막고 있으니 데이터는 안전하지만, 눌러보고 400 을 받는 화면이 된다
-25. **`frontend/index.html`의 SEO 마커 삭제 금지** — `<!--SEO_META_START-->`~`<!--SEO_META_END-->` 사이를 서버(`lib/seoMeta.ts`)가 상세 페이지 요청 시 교체한다. 마커가 사라지면 **에러 없이 조용히** 기본 meta로 되돌아감(카톡 공유 미리보기·검색 노출 전부 무력화). meta 값을 코드로 만들 때는 반드시 `buildMetaTags()`를 통과시킬 것 — 직접 문자열 연결 시 XSS. 킬스위치 `SEO_META=off`
+25. **`frontend/index.html`의 SEO 마커 삭제 금지** — `<!--SEO_META_START-->`~`<!--SEO_META_END-->` 사이를 서버(`lib/seoMeta.ts`)가 상세 페이지 요청 시 교체한다. 마커가 사라지면 **에러 없이 조용히** 기본 meta로 되돌아감(카톡 공유 미리보기·검색 노출 전부 무력화). meta 값을 코드로 만들 때는 반드시 `buildMetaTags()`를 통과시킬 것 — 직접 문자열 연결 시 XSS. 킬스위치 `SEO_META=off`. ⚠️ robots.txt 에 `/api` 를 넣지 말 것 — 구글이 상세를 '찾을 수 없습니다'로 그려 검색에서 뺀다(넉 달 동안 그랬다, 규칙 97)
 30. **작가가 넣는 글에는 `break-keep` 만으로 부족하다** — `word-break: keep-all` 은 낱말 안에서 안 끊는데,
     **공백 없이 이어 쓴 한글 한 덩어리는 통째로 한 낱말**이라 아무 데서도 안 끊긴다.
     실측(2026-08-28, 실서버 작가노트 432자 무공백): 글상자가 4848px 넘치고 **페이지 전체가 가로로 4224px 밀렸다**.

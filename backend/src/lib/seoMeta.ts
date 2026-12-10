@@ -26,6 +26,7 @@
 import fs from 'fs';
 import { regionLabel } from './regions';
 import type { Request, Response, NextFunction } from 'express';
+import type { Prisma } from '@prisma/client';
 import prisma from './prisma';
 import logger from './logger';
 import { normalizeHandle, validateHandle } from './handle';
@@ -41,7 +42,60 @@ const CACHE_TTL_MS = 60_000;
 const CACHE_MAX = 500;
 const DB_TIMEOUT_MS = 1500;
 
-export type SeoKind = 'exhibition' | 'gallery' | 'show' | 'portfolio' | 'post' | 'story';
+export type SeoKind = 'exhibition' | 'gallery' | 'show' | 'portfolio' | 'post' | 'story' | 'page';
+
+/**
+ * 공개로 보이는 공모 — 승인됐고, 갤러리가 있으면 그 갤러리도 승인된 것.
+ * ⚠️ 갤러리 없이 연 아트링크 주최 공모(`galleryId` null, 2026-09-10~)를 빼지 말 것 — 예전 `gallery: { status: 'APPROVED' }` 는
+ *    관계가 없는 행을 걸러서 실서버 공모 48개 중 31개가 검색용 제목도(`<title>ArtLink</title>`) 사이트맵도 없었다(2026-12-10 발견).
+ *    사이트맵(`routes/seo.ts`)과 여기가 같은 조건을 쓴다.
+ */
+export const publicExhibitionWhere: Prisma.ExhibitionWhereInput = {
+  status: 'APPROVED',
+  OR: [{ galleryId: null }, { gallery: { status: 'APPROVED' } }],
+};
+
+/**
+ * 목록 화면의 검색용 제목·설명(2026-12-10, 규칙 97) — 화면은 제목을 바꾸지 않으므로 서버가 처음 HTML 에 적는다.
+ * 대표 주소(canonical)는 경로만(`/exhibitions?scope=closed` → `/exhibitions`). 여기 없는 화면은 index.html 의 기본값.
+ * ⚠️ 한글 이름 '아트링크'를 빼지 말 것 — 사람들은 한글로 찾는다(예전 제목은 'ArtLink' 뿐이었다).
+ */
+const PAGE_META: Record<string, { title: string; description: string }> = {
+  '/': {
+    title: 'ArtLink 아트링크 | 작가 공모 · 갤러리 · 전시',
+    description: '아트링크(ArtLink)는 갤러리와 작가를 잇는 플랫폼입니다. 작가 공모 모집공고, 갤러리와 전시 정보, 작가 포트폴리오와 미술 칼럼을 한곳에서 볼 수 있습니다.',
+  },
+  '/exhibitions': {
+    title: '작가 공모 · 모집공고 | ArtLink 아트링크',
+    description: '갤러리·미술관·아트페어의 작가 공모와 모집공고를 한곳에서 확인하세요.',
+  },
+  '/galleries': {
+    title: '갤러리 찾기 | ArtLink 아트링크',
+    description: '갤러리의 위치와 전시, 작가 모집 소식을 찾아보세요.',
+  },
+  '/shows': {
+    title: '전시 | ArtLink 아트링크',
+    description: '갤러리에서 열리는 전시의 일정과 정보를 확인하세요.',
+  },
+  '/artists': {
+    title: '작가 | ArtLink 아트링크',
+    description: '아트링크 작가들의 작품과 포트폴리오를 둘러보세요.',
+  },
+  '/community': {
+    title: '커뮤니티 · 칼럼 | ArtLink 아트링크',
+    description: '작가와 갤러리가 함께 쓰는 미술 칼럼과 전시 후기, 커뮤니티 이야기.',
+  },
+};
+
+/** 검색용 제목을 따로 적는 목록 화면 — 사이트맵의 정적 주소도 이 목록에서 온다 */
+export const PAGE_PATHS = Object.keys(PAGE_META);
+
+/** 목록 화면 경로 → 메타. 끝의 `/` 는 떼고 본다. 모르는 경로면 null(= 기본 meta) */
+export function pageFields(rawPath: string): SeoFields | null {
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const meta = Object.prototype.hasOwnProperty.call(PAGE_META, path) ? PAGE_META[path] : undefined;
+  return meta ? { title: meta.title, description: meta.description, image: null, path } : null;
+}
 
 export interface SeoFields {
   title: string;
@@ -136,6 +190,9 @@ export function buildMetaTags(fields: SeoFields): string {
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:url" content="${url}" />`,
     `<meta property="og:image" content="${image}" />`,
+    // 대표 주소(2026-12-10, 규칙 97) — og:url 과 같은 값. `/galleries/12` 와 `/@핸들`, 목록의 `?tab=` 같은 주소가 한 페이지로 모인다.
+    // ⚠️ index.html 의 기본 블록에는 넣지 말 것 — 주입하지 않는 모든 화면이 홈을 대표 주소로 가리키게 된다.
+    `<link rel="canonical" href="${url}" />`,
   ];
   // 기본 OG 이미지일 때만 크기를 명시한다(실제 크기를 아는 경우이므로).
   if (!rawImage) {
@@ -198,7 +255,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
   if (kind !== 'portfolio' && typeof id !== 'number') return null;
   if (kind === 'exhibition' && typeof id === 'number') {
     const ex = await prisma.exhibition.findFirst({
-      where: { id, status: 'APPROVED', gallery: { status: 'APPROVED' } },
+      where: { id, ...publicExhibitionWhere },
       select: {
         title: true,
         description: true,
@@ -213,8 +270,9 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
     if (!ex) return null;
     const typeLabel = ex.type === 'ART_FAIR' ? '아트페어' : ex.type === 'GROUP' ? '단체전' : '개인전';
     return {
-      // 아트링크 주최 공모는 주관 갤러리가 없을 수 있다(2026-09-10)
-      title: `${ex.title} | ${ex.gallery?.name ?? '아트링크'} 작가 모집 - ArtLink`,
+      // 아트링크 주최 공모는 주관 갤러리가 없을 수 있다(2026-09-10). 그땐 주최 이름을 빼고 '작가 모집'만 —
+      // 갤러리 없이 올린 공고 대부분이 바깥 기관(미술관·문화재단)의 공모라 '아트링크 작가 모집'이면 아트링크가 뽑는 것처럼 읽힌다(2026-12-10)
+      title: `${ex.title} | ${ex.gallery?.name ? `${ex.gallery.name} 작가 모집` : '작가 모집'} - ArtLink`,
       // 공모 소개는 서식 있는 글(HTML)일 수 있다 — 태그를 벗겨 글자만(2026-10-03)
       description: joinParts([regionLabel(ex.region), typeLabel, `마감 ${fmtKst(ex.deadline)}`, richTextPlain(ex.description)]),
       image: ex.imageUrl || ex.images[0]?.url || null,
@@ -397,6 +455,17 @@ export function createSeoHandler(kind: SeoKind, loadTemplate: () => string | nul
     try {
       if (process.env.SEO_META === 'off') return next();
       if ((req as unknown as Record<symbol, unknown>)[SEO_RATE_LIMITED]) return next();
+
+      // 목록 화면 — DB 를 보지 않는다(정해 둔 제목·설명)
+      if (kind === 'page') {
+        const fields = pageFields(req.path);
+        const template = fields ? loadTemplate() : null;
+        const html = fields && template ? injectMeta(template, buildMetaTags(fields)) : null;
+        if (!html) return next();
+        res.set('Cache-Control', 'no-store');
+        res.type('html').send(html);
+        return;
+      }
 
       // `/@:handle` 라우트는 handle 파라미터로, ArtStory 는 `/feed?story=<id>` 쿼리로 온다
       const raw = kind === 'story'

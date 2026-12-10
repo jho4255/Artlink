@@ -48,6 +48,7 @@ import {
   SERIES_LIMITS, SERIES_POST_ORDER, SERIES_VISIBLE, appendToSeries, createSeries, ownSeries, removeFromSeries, reorderSeries, seriesLabels,
   type SeriesLabel,
 } from '../lib/postSeries';
+import { isBotUserAgent } from '../lib/bot';
 
 const router = Router();
 
@@ -821,6 +822,8 @@ router.post('/:id/view', optionalAuth, async (req, res, next) => {
     const post = await prisma.post.findUnique({ where: { id }, select: { authorId: true, viewCount: true } });
     if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
     if (req.user?.id != null && req.user.id === post.authorId) return res.json({ viewCount: post.viewCount, counted: false });
+    // 검색 로봇은 세지 않는다(2026-12-10, 규칙 97) — robots.txt 가 `/api` 를 열어 둬서 구글이 글 화면을 그리며 이 요청을 보낼 수 있다
+    if (isBotUserAgent(req.get('user-agent'))) return res.json({ viewCount: post.viewCount, counted: false });
     const { viewCount } = await prisma.post.update({ where: { id }, data: { viewCount: { increment: 1 } }, select: { viewCount: true } });
     res.json({ viewCount, counted: true });
   } catch (e) { next(e); }

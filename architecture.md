@@ -1261,10 +1261,21 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 ### (a) 색인 진입로 — `routes/seo.ts`
 - `GET /robots.txt` (text/plain), `GET /sitemap.xml` (application/xml). 이전엔 SPA 와일드카드에 걸려 **index.html이 200으로** 나갔다(sitemap 제출 시 파싱 에러).
 - `NODE_ENV` 조건 **밖**에 등록 — dist가 필요 없어 기존 supertest 스위트로 그대로 검증된다.
-- sitemap 대상: 정적 공개 페이지 8개 + `status:'APPROVED'` 갤러리/공모/전시 + `user.deletedAt:null`이고 이미지 1장 이상인 포트폴리오. TTL 10분 캐시, 상한 5,000 URL. DB 실패 시 **정적 URL만 담은 유효한 sitemap**을 반환(503로 죽이지 않음).
+- robots.txt 가 막는 곳: `/mypage` `/messages` `/login` `/auth` `/operations`. ⚠️⚠️ **`/api` 는 막지 않는다**(2026-12-10, 규칙 97 — `.claude/rules/seo.md`).
+  화면이 먼저 뜬 뒤 `/api` 로 내용을 받는데, 구글은 robots.txt 를 지키며 화면을 그린다. 2026-08~12 동안 `/api` 를 막아 두어
+  실서버 상세가 구글에겐 전부 '공모를 찾을 수 없습니다'·'글을 찾을 수 없습니다'(soft 404)였다. 대신 모든 `/api` 응답에 `X-Robots-Tag: noindex`(`index.ts`, `Cache-Control: no-store` 와 같은 미들웨어).
+- sitemap 대상: 정적 주소(`seoMeta.ts PAGE_PATHS` — `/`·`/exhibitions`·`/galleries`·`/shows`·`/artists`·`/community` + `/terms`·`/privacy`) +
+  승인 갤러리 · 공개 공모(`publicExhibitionWhere` — **갤러리 없이 연 아트링크 주최 공모 포함**) · 승인 전시 · `user.deletedAt:null`이고 이미지 1장 이상인 포트폴리오 ·
+  커뮤니티 글(익명·숨긴 탭 제외). 주소는 대표 주소(핸들이 있으면 `/@핸들`). `lastmod` 는 **포트폴리오만** — 갤러리·공모·전시·글은 조회수 증가가 `@updatedAt` 을 바꿔 수정일이 틀린다.
+  TTL 10분 캐시, 상한 5,000 URL(종류마다 최근 것부터). DB 실패 시 **정적 URL만 담은 유효한 sitemap**을 반환(503로 죽이지 않음).
 
 ### (b) 상세 페이지 meta 주입 — `lib/seoMeta.ts`
-- 대상 4종: `/exhibitions/:id`, `/galleries/:id`, `/shows/:id`, `/portfolio/:id`
+- 대상: `/exhibitions/:id`, `/galleries/:id`, `/shows/:id`, `/portfolio/:id`, `/@:handle`(작가→갤러리 순), `/community/:id`, `/feed?story=` +
+  **목록 화면**(2026-12-10, 종류 `page` — `PAGE_META` 의 정해 둔 제목·설명, DB 를 안 본다 → 아래 rate limit(`seoLimiter`) 밖 — 홈이 상세의 주입 몫을 먹지 않게. 대표 주소는 경로만).
+- 주입하는 화면마다 `<link rel="canonical">` = og:url. 기본 블록(index.html)에는 canonical 을 두지 않는다(주입 안 하는 모든 화면이 홈을 가리키게 된다).
+  index.html 기본 제목 = 홈 제목(`ArtLink 아트링크 | …` — 한글 이름 포함, 프론트 테스트가 대조). 화면은 `document.title` 을 바꾸지 않는다.
+- 공모는 `publicExhibitionWhere`(승인 + 갤러리가 있으면 그 갤러리도 승인) — 예전 `gallery: { status: 'APPROVED' }` 는 갤러리 없는 공모를 걸러 실서버 48개 중 31개가 기본 제목이었다.
+  갤러리 없는 공모의 제목은 '공모명 | 작가 모집 - ArtLink'(바깥 기관 공모가 많아 주최 이름을 붙이지 않는다).
 - **기존 SPA 와일드카드(`index.ts`의 `/{*path}`)는 수정하지 않는다.** 명시 라우트 4개를 그 앞에 추가하고, 조건 미달이면 `next()`로 흘려보내 와일드카드가 원본을 내려준다 → 최악의 경우가 "현재 동작".
 - `frontend/index.html`의 `<!--SEO_META_START-->` ~ `<!--SEO_META_END-->` 사이를 통째로 교체(og 태그 중복 없음). 마커가 없으면 주입하지 않으며, **프론트 테스트 `seoMarkers.test.ts`가 마커 존재를 감시**한다. `facebook-domain-verification`은 마커 밖.
 
@@ -1278,8 +1289,16 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 - `SEO_META=off` → 주입만 비활성(robots/sitemap은 유지). Render 대시보드에서 즉시 되돌릴 수 있는 1차 롤백 수단.
 - `PUBLIC_BASE_URL` (기본 `https://artlink.cc`) → sitemap·og:url·이미지 절대경로 기준값.
 
+### (c) 로봇 거르기 — `lib/bot.ts` (2026-12-10)
+- `/api` 를 열었으니 구글이 화면을 그리며 상세·조회수·방문 요청을 보낸다. `isBotUserAgent`(UA)가 로봇이면: 갤러리·공모·전시 조회수(`bumpViewCount(…, userAgent)`) ·
+  커뮤니티 글 조회수(`counted:false`) · 일간 방문자(204, 안 남김) · 비회원 둘러보기(204, 안 남김)에서 뺀다. 내용 응답은 그대로.
+- 식은 화면 `guestActivity.ts BOT_RE` 와 같다(프론트 `seoBotFilter.test.ts` 가 대조). HeadlessChrome(E2E)·'naver'(네이버 앱 인앱 = 사람)는 넣지 않는다.
+- 재현 하니스 `scratchpad/seo/googlebot-view.mjs` — 그 사이트의 robots.txt 를 읽어 막힌 주소를 끊고 Pixel 7 로 그린다(UA 에 Bot, 통계 요청은 늘 끊고 sendBeacon 바꿔 끼움).
+
 ### 검증
 - `backend/src/__tests__/seo.test.ts` 27개 + `frontend/src/__tests__/seoMarkers.test.ts` 4개.
+- 2026-12-10: `seo.test.ts` +9(갤러리 없는 공모 · canonical · 목록 제목 · 사이트맵 글·핸들·수정일) · `seo-bots.test.ts` 9(로봇 판정 · robots · noindex · 통계에서 빼기) · 프론트 `seoBotFilter.test.ts` 2.
+  로컬 운영 모드(빌드 + `NODE_ENV=production`)에서 목록·상세 제목·대표 주소, 하니스로 고치기 전('찾을 수 없습니다') / 뒤(공모 제목·칼럼 본문) 확인.
 - 로컬 프로덕션 모드 실기동 확인: 공모/갤러리별 meta 주입, PENDING·탈퇴·비정수 id·없는 id 전부 원본 폴백, 킬스위치 동작, 805회 연속 요청 시 **429 없이 전부 200**(한도 초과분은 기본 meta).
 - XSS 실물 검증: 제목 `"><script>...`, 소개 `<img src=x onerror=...>`인 공모를 실제로 만들어 응답을 **jsdom으로 파싱** → script 태그는 앱 번들 1개뿐, img 0개, `on*` 이벤트 핸들러 0개, 페이로드는 전부 텍스트로 파싱됨.
 

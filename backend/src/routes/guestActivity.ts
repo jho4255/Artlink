@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { AppError } from '../middleware/errorHandler';
+import { isBotUserAgent } from '../lib/bot';
 import { cleanGuestViews, GUEST_OUTCOMES, GUEST_VISIT_ID_RE, guestActivityEnabled, recordGuestActivity, type GuestOutcome } from '../lib/guestActivity';
 
 /**
@@ -16,6 +17,8 @@ router.post('/', express.text({ type: 'text/plain', limit: '16kb' }), async (req
   try {
     // 끄개(`GUEST_ACTIVITY=off`) — 읽지도 쓰지도 않고 바로 돌려보낸다
     if (!guestActivityEnabled()) { res.status(204).end(); return; }
+    // 검색 로봇 — 화면이 이미 안 보내지만(`guestTrackingAllowed`) 서버에서도 한 번 더 뺀다(2026-12-10, 규칙 97)
+    if (isBotUserAgent(req.get('user-agent'))) { res.status(204).end(); return; }
     let body: unknown = req.body;
     if (typeof body === 'string') {
       try { body = JSON.parse(body); } catch { throw new AppError('잘못된 요청입니다.', 400); }
