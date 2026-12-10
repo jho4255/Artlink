@@ -156,11 +156,6 @@ export function postDocMediaCount(doc: { content?: PostNode[] } | null | undefin
   return n;
 }
 
-/** 읽는 시간(분) — 서버와 같은 규칙(한글 분당 500자 + 사진·영상 10초, 최소 1) */
-export function readingMinutes(textLength: number, mediaCount: number): number {
-  return Math.max(1, Math.round(textLength / 500 + (mediaCount * 10) / 60));
-}
-
 /** 글도 사진도 영상도 투표도 없는가 */
 export function isEmptyPostDoc(doc: { content?: PostNode[] } | null | undefined): boolean {
   return !postDocText(doc).trim() && postDocMediaCount(doc) === 0 && !(doc?.content ?? []).some((n) => n.type === 'poll');

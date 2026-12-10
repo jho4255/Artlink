@@ -13,7 +13,7 @@ export type { PostAuthor };
  */
 export interface PostRowData {
   id: number; title: string; excerpt: string;
-  thumbnail: string | null; cover?: string | null; imageCount: number; readingMinutes?: number;
+  thumbnail: string | null; cover?: string | null; imageCount: number;
   likeCount: number; commentCount: number; viewCount: number; createdAt: string;
   notice: boolean; pinned: boolean;
   category: { id: number; name: string; slug: string; layout?: string; writePolicy?: string } | null;
@@ -110,7 +110,7 @@ export function PostCard({ p, showTab, large = false }: { p: PostRowData; showTa
       <span className="mt-3.5 block"><Tag p={p} showTab={showTab} /></span>
       <span className="mt-1 block break-keep text-[18px] font-medium leading-snug text-gray-900 group-hover:underline [overflow-wrap:anywhere] md:text-[20px]">{p.title}</span>
       {img && p.excerpt && <span className="mt-1.5 line-clamp-2 break-keep text-[14px] leading-relaxed text-gray-500 [overflow-wrap:anywhere]">{p.excerpt}</span>}
-      <span className="mt-2.5 block text-[13px] text-gray-500">{authorLine(p.author)}{p.readingMinutes ? ` · ${p.readingMinutes}분` : ''}</span>
+      <span className="mt-2.5 block text-[13px] text-gray-500">{authorLine(p.author)}</span>
     </Link>
   );
 }

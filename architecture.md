@@ -3035,6 +3035,7 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
   - `lib/postAutosave.ts` 자동 저장 상태 기계 · `lib/postLayout.ts`(정렬 줄·srcset) · `lib/swUpdate.ts holdReload`(쓰는 중 새 배포 새로고침 미루기) · `lib/axios.ts skipAuthLogout`.
   - `components/post/` — `PostBody`·`PostImage`·`PostGalleryLayout`(넘겨 보기는 한 장씩, 틀은 화면 높이 75% 안)·`PostYoutube`(썸네일 facade)·`PostVideo`·`PostPoll`(정의만/누를 수 있는 것)·`ProfilePopover`(이름 → 홈페이지·이웃). 편집기와 같은 `.post-body` CSS.
   - `pages/CommunityPage`(목록 — 페이지 번호 `components/shared/Pagination`·`lib/pagination`) · `CommunityPostPage`(글 화면 — 답글 한 단계·지운 자리·?comment=) · `CommunityWritePage`(편집기 lazy) · `components/community/PostListItems`·`TabManager`(탭 정책 + 필진).
+  - 글의 '읽는 시간'(N분)은 화면에 싣지 않는다(2026-12-11, 규칙 98) — 글 화면 위·목록·홈 칼럼 칸·다른 글·시리즈 모두. 서버 응답의 `readingMinutes` 는 남았고 쓰는 화면이 없다(가드 `noReadingTime.test.ts`).
 - **빌드**: 편집기 엔진(`@tiptap/core`)이 든 청크는 `tiptap-*.js` 로 이름 붙여 PWA 미리받기에서 뺀다(두 편집기가 나눠 쓰며 `index-*.js` 410KB 로 떨어졌었다). `PostEditor-*.js`·`CropDialog-*.js` 도 뺀다.
 - **확인 데이터**: `backend/scripts/seed-community-demo.ts`(가상 계정 `@community-demo.example.com` · 실제 API 로 올림 · 투표 2·동영상 1·넘겨 보기·답글·지운 자리 · `--clean`) + `scratchpad/community-editor/demo-media.mjs`(ArtLook 렌더 사진) · `demo-video.py`(7초 WebM, Playwright 의 ffmpeg).
 - **붙여넣기(2026-12-06)**: Word·한글·엑셀은 글과 함께 '그 부분을 찍은 그림'(image/png)도 클립보드에 올린다 — 글(text/plain)이 있고 HTML 에도 태그 밖 글자가 있으면 **글로 넣는다**(`lib/pasteKind.ts pastedFiles`, ArtTalk 입력칸도 같은 함수). 그림만 온 것([이미지 복사]·캡처)은 사진으로. 회귀 `pasteAndMobileMenu.test.ts` · e2e `79` I · `85` M.

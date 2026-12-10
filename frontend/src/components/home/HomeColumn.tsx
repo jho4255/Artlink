@@ -2,7 +2,6 @@ import { useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Thumb from '@/components/shared/Thumb';
 import { authorLine } from '@/lib/postAuthor';
-import type { PostRowData } from '@/components/community/PostListItems';
 import { HomeTabAll, HomeTabHead } from './HomeTabHead';
 import { useHomeColumn } from './useHomeColumn';
 
@@ -47,7 +46,7 @@ export default function HomeColumn({ bare = false, onEmpty }: { bare?: boolean; 
           )}
           <span className={`${leadCover ? 'mt-3.5 ' : ''}line-clamp-2 break-keep text-[19px] font-bold leading-[1.35] text-gray-900 group-hover:underline [overflow-wrap:anywhere]`}>{lead.title}</span>
           {lead.excerpt && <span className="mt-2 line-clamp-2 break-keep text-[14px] leading-relaxed text-gray-600 [overflow-wrap:anywhere]">{lead.excerpt}</span>}
-          <span className="mt-2 block text-[13px] text-gray-500">{byline(lead)}</span>
+          <span className="mt-2 block text-[13px] text-gray-500">{authorLine(lead.author)}</span>
         </Link>
         {rest.length > 0 && (
           <ul className="mt-[18px] border-t border-gray-900">
@@ -58,7 +57,7 @@ export default function HomeColumn({ bare = false, onEmpty }: { bare?: boolean; 
                   <Link to={`/community/${p.id}`} className="group flex items-center gap-3.5 py-3">
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 break-keep text-[15px] font-semibold leading-snug text-gray-900 group-hover:underline [overflow-wrap:anywhere]">{p.title}</span>
-                      <span className="mt-1 block text-[13px] text-gray-500">{byline(p)}</span>
+                      <span className="mt-1 block text-[13px] text-gray-500">{authorLine(p.author)}</span>
                     </span>
                     {img && (
                       <span className="block h-14 w-[84px] shrink-0 overflow-hidden bg-gray-100">
@@ -91,7 +90,7 @@ export default function HomeColumn({ bare = false, onEmpty }: { bare?: boolean; 
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="line-clamp-2 break-keep text-[21px] font-bold leading-[1.35] tracking-[-0.01em] text-gray-900 group-hover:underline [overflow-wrap:anywhere]">{lead.title}</span>
           {lead.excerpt && <span className="mt-2.5 line-clamp-3 break-keep text-[14px] leading-relaxed text-gray-600 [overflow-wrap:anywhere]">{lead.excerpt}</span>}
-          <span className="mt-auto pt-3 text-[13px] text-gray-500">{byline(lead)}</span>
+          <span className="mt-auto pt-3 text-[13px] text-gray-500">{authorLine(lead.author)}</span>
         </span>
       </Link>
       {rest.length > 0 && (
@@ -111,7 +110,6 @@ export default function HomeColumn({ bare = false, onEmpty }: { bare?: boolean; 
 }
 
 /** 글쓴이 · 읽는 시간 — 커뮤니티 카드(PostCard)와 같은 표기 */
-const byline = (p: PostRowData) => `${authorLine(p.author)}${p.readingMinutes ? ` · ${p.readingMinutes}분` : ''}`;
 
 function ColumnSkeleton() {
   return (

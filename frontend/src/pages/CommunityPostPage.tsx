@@ -46,12 +46,12 @@ interface Tab { id: number; name: string; slug: string; layout?: string; writePo
 interface Reply { id: number; body: string; createdAt: string; deleted: boolean; author: Author | null; replyTo: { name: string } | null }
 interface Comment { id: number; body: string; createdAt: string; deleted: boolean; author: Author | null; replies: Reply[] }
 interface Related {
-  id: number; title: string; excerpt: string; cover: string | null; readingMinutes: number; createdAt: string;
+  id: number; title: string; excerpt: string; cover: string | null; createdAt: string;
   category: Tab | null; author: Author; likeCount: number; commentCount: number;
   series?: SeriesLabel | null;
 }
 interface PostDetail {
-  id: number; title: string; body: string; images: string[]; doc: PostDoc | null; readingMinutes: number;
+  id: number; title: string; body: string; images: string[]; doc: PostDoc | null;
   likeCount: number; commentCount: number; viewCount: number; createdAt: string; updatedAt: string; liked: boolean;
   notice: boolean; pinned: boolean; category: Tab | null;
   author: Author; comments: Comment[]; related: Related[];
@@ -376,7 +376,7 @@ export default function CommunityPostPage() {
                 <PersonName who={a} target={targetOf(a)} onOpen={toggleProfile} className="font-medium text-gray-900" />
                 {!a.anonymous && roleLabel(a.role) && <span className="text-gray-500">· {roleLabel(a.role)}</span>}
               </p>
-              <p className="mt-0.5 text-[13px] text-gray-500">{timeAgo(post.createdAt)} · {post.readingMinutes}분 · 조회 {post.viewCount.toLocaleString()}</p>
+              <p className="mt-0.5 text-[13px] text-gray-500">{timeAgo(post.createdAt)} · 조회 {post.viewCount.toLocaleString()}</p>
             </div>
           </div>
         </header>
@@ -520,7 +520,7 @@ export default function CommunityPostPage() {
                     {r.series && <p className={`${r.cover ? 'sm:mt-3' : ''} flex items-center gap-1 text-[12px] text-gray-500`}><Layers size={12} aria-hidden="true" /><span className="truncate">{seriesLabelText(r.series)}</span></p>}
                     <p className={`${r.cover && !r.series ? 'sm:mt-3' : r.series ? 'mt-1' : ''} line-clamp-2 break-keep text-[16px] font-medium leading-snug text-gray-900 group-hover:underline [overflow-wrap:anywhere]`}>{r.title}</p>
                     {!r.cover && r.excerpt && <p className="mt-1.5 line-clamp-2 break-keep text-[14px] leading-relaxed text-gray-500 [overflow-wrap:anywhere] sm:line-clamp-3">{r.excerpt}</p>}
-                    <p className="mt-2 text-[12px] text-gray-500">{r.author.name} · {r.readingMinutes}분</p>
+                    <p className="mt-2 text-[12px] text-gray-500">{r.author.name}</p>
                   </div>
                 </Link>
               ))}

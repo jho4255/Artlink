@@ -67,14 +67,13 @@ describe('문서 다루기', () => {
     expect(fe.savableDoc({ type: 'doc', content: [{ type: 'figure', attrs: { src: null } }] })).toEqual(fe.emptyPostDoc());
   });
 
-  it('글·사진·빈 문서·읽는 시간', () => {
+  it('글·사진·빈 문서', () => {
     const doc = { type: 'doc' as const, content: [{ type: 'heading', attrs: { level: 2 }, content: [t('제목')] }, { type: 'figure', attrs: { src: '/a.jpg', caption: '설명' } }, { type: 'paragraph', content: [t('본문')] }, { type: 'youtube', attrs: { videoId: 'x' } }] };
     expect(fe.postDocText(doc)).toBe('제목\n\n본문');
     expect(fe.postDocImages(doc).map((i) => i.src)).toEqual(['/a.jpg']);
     expect(fe.postDocMediaCount(doc)).toBe(2);
     expect(fe.isEmptyPostDoc(fe.emptyPostDoc())).toBe(true);
     expect(fe.isEmptyPostDoc({ content: [{ type: 'figure', attrs: { src: '/a.jpg' } }] })).toBe(false);
-    expect(fe.readingMinutes(2500, 0)).toBe(5);
   });
 
   it.each([

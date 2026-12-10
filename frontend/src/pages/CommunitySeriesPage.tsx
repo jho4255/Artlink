@@ -26,7 +26,7 @@ interface SeriesPageData {
   count: number; cover: string | null; firstAt: string | null; lastAt: string | null;
   author: { id: number | null; name: string; avatar: string | null; role: string | null; anonymous: boolean; mine: boolean; homepage?: string | null };
   mine: boolean;
-  posts: (PostRowData & { readingMinutes?: number })[];
+  posts: PostRowData[];
 }
 
 export default function CommunitySeriesPage() {
@@ -163,7 +163,6 @@ export default function CommunitySeriesPage() {
                         {p.excerpt && <span className="mt-2 line-clamp-2 break-keep text-[14px] leading-[1.7] text-gray-600 [overflow-wrap:anywhere] md:text-[15px]">{p.excerpt}</span>}
                         <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-gray-500 md:text-[13px]">
                           <span>{seriesDate(p.createdAt)}</span>
-                          {p.readingMinutes ? <span>{p.readingMinutes}분</span> : null}
                           <span className="inline-flex items-center gap-1"><Eye size={13} aria-hidden="true" /><span className="sr-only">조회</span>{p.viewCount}</span>
                           {p.likeCount > 0 && <span className="inline-flex items-center gap-1"><Heart size={13} aria-hidden="true" /><span className="sr-only">좋아요</span>{p.likeCount}</span>}
                           {p.category && <span>{p.category.name}</span>}
