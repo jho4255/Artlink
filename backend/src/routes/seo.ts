@@ -27,7 +27,7 @@ const DISALLOW = ['/mypage', '/messages', '/login', '/auth', '/operations'];
 
 /** 공개 정적 페이지 — 목록 화면(제목·설명은 `seoMeta.ts PAGE_META`) + 약관.
  *  `/explore` 는 다른 주소로 넘기기만 해서 뺐다(사이트맵에 넘기는 주소를 싣지 않는다). */
-const STATIC_PATHS = [...PAGE_PATHS, '/terms', '/privacy'];
+const STATIC_PATHS = PAGE_PATHS;   // 약관 둘도 PAGE_META 에 있다(2026-12-14 — 대표 주소를 붙이려고 옮겼다)
 
 const SITEMAP_TTL_MS = 10 * 60 * 1000;
 const SITEMAP_FALLBACK_TTL_MS = 60 * 1000;

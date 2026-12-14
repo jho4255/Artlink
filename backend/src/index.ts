@@ -243,6 +243,10 @@ if (process.env.NODE_ENV === 'production') {
   // ⚠️ 예전엔 assets 가 아닌 것까지 1년 immutable 이라 ArtLook 의 scene.js 가 엣지에 옛 판으로 굳어 있었다(2026-10-04).
   app.use(express.static(distPath, {
     index: false,
+    // ⚠️ 폴더 이름과 같은 주소를 `/폴더/` 로 301 하지 않는다 — `frontend/public/terms/`(약관 원문 txt) 때문에
+    //    `/terms` 가 `/terms/` 로 넘어가, 사이트맵의 약관 주소가 '리디렉션 페이지'·'대표 주소 없는 사본'으로 잡혔다(2026-12-14, 서치 콘솔).
+    //    끄면 그 주소는 아래 화면 라우트(SPA)가 받는다.
+    redirect: false,
     // 헤더는 setHeaders 가 전부 정한다 — maxAge·immutable 을 주면 serve-static 이 먼저 1년을 적는다
     cacheControl: false,
     setHeaders: (res, filePath) => {
