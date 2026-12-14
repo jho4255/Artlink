@@ -85,6 +85,15 @@ const PAGE_META: Record<string, { title: string; description: string }> = {
     title: '커뮤니티 · 칼럼 | ArtLink 아트링크',
     description: '작가와 갤러리가 함께 쓰는 미술 칼럼과 전시 후기, 커뮤니티 이야기.',
   },
+  // 약관 둘(2026-12-14) — 사이트맵에 싣는데 대표 주소(canonical)가 없어 `/privacy` 와 `/privacy/` 가 '사본'으로 잡혔다.
+  '/terms': {
+    title: '이용약관 | ArtLink 아트링크',
+    description: '아트링크(ArtLink) 서비스 이용약관.',
+  },
+  '/privacy': {
+    title: '개인정보처리방침 | ArtLink 아트링크',
+    description: '아트링크(ArtLink) 개인정보처리방침.',
+  },
 };
 
 /** 검색용 제목을 따로 적는 목록 화면 — 사이트맵의 정적 주소도 이 목록에서 온다 */
