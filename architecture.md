@@ -1285,7 +1285,15 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 3. **비공개 노출**: 쿼리에 `status:'APPROVED'`(공모/전시는 소속 갤러리도) / `deletedAt:null`을 못 박음. 노출 필드 화이트리스트 = 제목·지역·기간·한줄소개·대표이미지 (연락처/주소상세/이메일 제외). 작가는 닉네임 우선.
 4. **부하**: TTL 60초 인메모리 캐시(상한 500, **없는 id도 캐시**해 열거 공격 흡수) + `/api`와 별개의 rate limit **10분 800회**. ⚠️ 초과해도 **429를 던지지 않고** `SEO_RATE_LIMITED` 표시만 남겨 주입만 생략한다(공유 링크로 트래픽이 몰려도 페이지는 정상).
 
+### (b-2) 첫 HTML 에 본문 — `lib/seoBody.ts` (2026-12-19, 규칙 99 — `.claude/rules/seo.md`)
+- 위와 같은 요청·같은 조회에서 본문 HTML 도 만들어 빈 `#root` 안에 `<style>` + `<main id="seo-body">` 로 넣는다(`injectBody`). React `createRoot` 가 뜨면서 비운다 — SSR·hydrate 가 아니다.
+- 종류별: 글(`postBody` — 문서 JSON 의 모든 블록, 시리즈·이 탭의 다른 글 링크) · 공모 · 갤러리 · 전시 · 작가 홈페이지(캡션·작가노트·약력·경력) · 작품 공유 주소 · 소식 · 홈과 목록(`listBody` — 상세로 가는 링크, 60초마다 뒤에서 새로 만든다).
+- **비회원 화면에 보이는 것만**. 회원만 읽는 칼럼은 `postPreview.ts guestDoc` 하나가 상세 응답과 이 HTML 을 같이 자른다. 연락처·주소·가격·조회수·익명 글쓴이는 없다. 로봇과 사람이 같은 HTML 을 받는다.
+- 값은 `lib/seoHtml.ts escapeAttr` 또는 `sanitizeRichText` 를 거친 것만. 본문을 만들다 실패하면 제목·설명만 나간다(`tryBody`). 기억은 500개 또는 본문 글자 합 800만까지.
+- 사람에게는 높이 0(요소에 직접 건 스타일) · 4초 뒤에도 앱이 안 뜨면 펼친다 · 사진은 받지 않는다.
+
 ### 킬스위치 / 환경변수
+- `SEO_BODY=off` → 본문만 끈다(제목·설명은 그대로).
 - `SEO_META=off` → 주입만 비활성(robots/sitemap은 유지). Render 대시보드에서 즉시 되돌릴 수 있는 1차 롤백 수단.
 - `PUBLIC_BASE_URL` (기본 `https://artlink.cc`) → sitemap·og:url·이미지 절대경로 기준값.
 
@@ -1299,6 +1307,7 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 - `backend/src/__tests__/seo.test.ts` 27개 + `frontend/src/__tests__/seoMarkers.test.ts` 4개.
 - 2026-12-10: `seo.test.ts` +9(갤러리 없는 공모 · canonical · 목록 제목 · 사이트맵 글·핸들·수정일) · `seo-bots.test.ts` 9(로봇 판정 · robots · noindex · 통계에서 빼기) · 프론트 `seoBotFilter.test.ts` 2.
   로컬 운영 모드(빌드 + `NODE_ENV=production`)에서 목록·상세 제목·대표 주소, 하니스로 고치기 전('찾을 수 없습니다') / 뒤(공모 제목·칼럼 본문) 확인.
+- 2026-12-19: `seo-body.test.ts` 20 · `seoMarkers.test.ts` +1. 운영 모드로 띄워 사이트맵 주소 전부(약관 둘 빼고)에 본문이 있는지, `scratchpad/seo/first-html.mjs` 로 크롬·사파리 엔진에서 앱이 뜨기 전 높이 0 확인.
 - 로컬 프로덕션 모드 실기동 확인: 공모/갤러리별 meta 주입, PENDING·탈퇴·비정수 id·없는 id 전부 원본 폴백, 킬스위치 동작, 805회 연속 요청 시 **429 없이 전부 200**(한도 초과분은 기본 meta).
 - XSS 실물 검증: 제목 `"><script>...`, 소개 `<img src=x onerror=...>`인 공모를 실제로 만들어 응답을 **jsdom으로 파싱** → script 태그는 앱 번들 1개뿐, img 0개, `on*` 이벤트 핸들러 0개, 페이로드는 전부 텍스트로 파싱됨.
 

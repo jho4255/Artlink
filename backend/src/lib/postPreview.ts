@@ -14,7 +14,7 @@
  */
 import prisma from './prisma';
 import { getSetting, MEMBERS_ONLY_TAB } from './appSettings';
-import type { PostDoc, PostNode } from './postDoc';
+import { legacyToPostDoc, type PostDoc, type PostNode } from './postDoc';
 
 export const PREVIEW_RULE = { maxBlocks: 3, maxShare: 0.4 } as const;
 /** 켤 때 찾는 탭 이름 */
@@ -59,6 +59,17 @@ export async function membersOnlyTabId(): Promise<number | null> {
   const v = await getSetting(MEMBERS_ONLY_TAB);
   const n = v == null ? NaN : Number(v);
   return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * 비회원이 이 글을 열 때 받는 문서(2026-12-19) — 상세 응답(`GET /community/:id`)과 검색용 HTML(`seoBody.ts`)이 **같이** 쓴다.
+ * ⚠️⚠️ 자르는 규칙을 두 곳에 두지 말 것 — 한쪽이 전문을 내보내면 '페이지 소스 보기'로 회원만 읽는 글이 다 읽힌다.
+ * 스위치를 못 읽으면(DB 오류) 던진다 — 모르는 채로 전문을 주지 않는다.
+ */
+export async function guestDoc(post: { categoryId: number | null; doc: unknown; body: string; images: string[] }): Promise<{ doc: PostDoc; cut: boolean; blocks: number }> {
+  const tab = await membersOnlyTabId();
+  const doc = (post.doc as PostDoc | null) ?? legacyToPostDoc(post.body, post.images);
+  return tab != null && post.categoryId === tab ? previewDoc(doc) : { doc, cut: false, blocks: doc.content.length };
 }
 
 /** 켤 때 고를 탭 — 이름이 '칼럼'인 탭(보이는 탭 먼저) */

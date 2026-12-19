@@ -116,7 +116,8 @@ router.get('/sitemap.xml', async (_req, res) => {
         take: MAX_URLS,
       }),
       prisma.portfolio.findMany({
-        where: { user: { deletedAt: null }, images: { some: {} } },
+        // 작가가 아니게 된 사람(역할 변경)의 홈페이지는 화면이 404 다 — 없는 페이지를 싣지 않는다(2026-12-19)
+        where: { user: { deletedAt: null, role: 'ARTIST' }, images: { some: {} } },
         select: { userId: true, updatedAt: true, user: { select: { handle: true } } },
         orderBy: { updatedAt: 'desc' },
         take: MAX_URLS,

@@ -34,7 +34,7 @@ import {
   sanitizePostDoc, applyAssetInfo, legacyToPostDoc, readingMinutes, postExcerpt, postDocLede, postDocText, postDocImageSrcs, POST_DOC_LIMITS, POST_DOC_VERSION,
   type PostDoc,
 } from '../lib/postDoc';
-import { activeColumnTab, membersOnlyTabId, previewDoc } from '../lib/postPreview';
+import { activeColumnTab, guestDoc } from '../lib/postPreview';
 import { pickCover, postCover } from '../lib/postCover';
 import {
   asTabLayout, asWritePolicy, isCommunityWriter, resolveAnonymous, resolveWritableTab, writeBlockReason, WRITE_POLICIES, TAB_LAYOUTS, ensureDefaultTab,
@@ -852,10 +852,8 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
 
     // 칼럼 '회원만 읽기'(2026-12-07, 규칙 95) — 비회원이면 앞부분만 보낸다. ⚠️ 화면이 아니라 여기서 자른다(응답에 남으면 주소만 알면 읽힌다).
     // 글·사진·댓글·투표를 모두 앞부분 기준으로 — 남는 건 제목·글쓴이·숫자·이 탭의 다른 글·시리즈 목차(제목만)
-    const gatedTab = viewerId == null ? await membersOnlyTabId() : null;
-    const pv = gatedTab != null && post.categoryId === gatedTab
-      ? previewDoc((post.doc as unknown as PostDoc | null) ?? legacyToPostDoc(post.body, post.images))
-      : null;
+    // 같은 함수가 검색용 HTML(lib/seoBody.ts)도 자른다 — 두 곳이 다른 만큼을 내보내면 페이지 소스로 샌다
+    const pv = viewerId == null ? await guestDoc(post) : null;
     const cut = pv?.cut ? pv : null;
 
     // 프로필 카드(글쓴이·댓글 쓴 사람 — **실명인 사람만**) · 이 탭의 다른 글 · 투표

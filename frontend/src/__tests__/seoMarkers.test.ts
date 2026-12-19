@@ -39,6 +39,13 @@ describe('index.html SEO 마커', () => {
     }
   });
 
+  it('★ 앱이 들어갈 자리는 빈 `<div id="root"></div>` 그대로 — 서버가 이 모양을 찾아 본문을 넣는다(규칙 99)', () => {
+    const body = fs.readFileSync(path.resolve(__dirname, '../../../backend/src/lib/seoBody.ts'), 'utf-8');
+    const root = body.match(/ROOT_EMPTY = '([^']+)'/)?.[1];
+    expect(root).toBe('<div id="root"></div>');
+    expect(html.split(root!).length - 1).toBe(1);
+  });
+
   it('도메인 인증 태그는 마커 밖에 있어 교체되지 않는다', () => {
     const end = html.indexOf('<!--SEO_META_END-->');
     expect(html.indexOf('facebook-domain-verification')).toBeGreaterThan(end);

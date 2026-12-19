@@ -286,7 +286,7 @@ if (process.env.NODE_ENV === 'production') {
     app.get(route, seoLimiter, createSeoHandler(kind, loadSeoTemplate));
   }
   // 홈·목록 화면의 검색용 제목(2026-12-10, 규칙 97) — `/`·`/exhibitions`·`/galleries`·`/shows`·`/artists`·`/community`(seoMeta PAGE_META).
-  // DB 를 안 보므로 위 한도(seoLimiter)에 넣지 않는다 — 가장 많이 열리는 홈이 상세 화면의 주입 몫(10분 800)을 먹지 않게.
+  // 본문에 넣는 목록은 60초에 한 번만 DB 를 보므로(lib/seoBody.ts listBody) 위 한도(seoLimiter)에 넣지 않는다 — 가장 많이 열리는 홈이 상세 화면의 주입 몫(10분 800)을 먹지 않게.
   for (const route of PAGE_PATHS) {
     app.get(route, createSeoHandler('page', loadSeoTemplate));
   }

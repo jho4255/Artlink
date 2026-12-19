@@ -7,6 +7,7 @@
  *  - 카톡/페북 공유봇: **JS를 실행하지 않으므로** 어떤 링크를 공유해도 미리보기가 동일
  * 이 모듈은 상세 페이지 요청에 한해 `index.html`의 meta 블록만 서버에서 갈아끼운다.
  * (SSR 도입 아님 — React 렌더링 경로는 전혀 바뀌지 않는다.)
+ * 2026-12-19 부터 같은 요청에서 본문도 `#root` 안에 넣는다(`seoBody.ts`, 규칙 99) — 로봇이 처음 받는 HTML 이 빈 껍데기라 색인에서 빠졌다.
  *
  * ## 안전 설계 (실패는 전부 "원본 index.html"로 수렴)
  *  1) 인젝션: 값이 HTML이 되는 길목은 `buildMetaTags()` 하나뿐이고 전부 `escapeAttr()`를 통과한다.
@@ -32,6 +33,15 @@ import logger from './logger';
 import { normalizeHandle, validateHandle } from './handle';
 import { richTextPlain } from './richText';
 import { postCover } from './postCover';
+import { guestDoc } from './postPreview';
+import { SERIES_POST_ORDER, SERIES_VISIBLE } from './postSeries';
+import {
+  clearListBodies, exhibitionBody, galleryBody, galleryPath, injectBody, listBody, portfolioBody, postBody, showBody, storyBody, workBody,
+} from './seoBody';
+import { baseUrl, clampText, displayName, escapeAttr, exhibitionTypeLabel, fmtKst, joinParts, safeImageUrl } from './seoHtml';
+
+// 예전부터 여기서 가져가던 곳(사이트맵 라우트·테스트)이 그대로 쓰게
+export { baseUrl, clampText, escapeAttr, safeImageUrl };
 
 export const SEO_MARKER_START = '<!--SEO_META_START-->';
 export const SEO_MARKER_END = '<!--SEO_META_END-->';
@@ -112,32 +122,17 @@ export interface SeoFields {
   image: string | null;
   /** 사이트 내 절대 경로 (서버가 직접 구성 — 사용자 입력이 섞이지 않는다) */
   path: string;
+  /** 처음 HTML 의 `#root` 안에 넣을 본문(2026-12-19, 규칙 99) — ⚠️ `seoBody.ts` 가 만든(이스케이프를 거친) HTML 만. 없으면 빈 채로 나간다 */
+  body?: string | null;
 }
 
-/** 공개 URL 기준값. Render 환경변수 PUBLIC_BASE_URL로 덮어쓸 수 있다. */
-export function baseUrl(): string {
-  return (process.env.PUBLIC_BASE_URL || 'https://artlink.cc').replace(/\/+$/, '');
-}
-
-/**
- * HTML 속성값 이스케이프.
- * 값이 들어가는 문맥은 `content="..."`(따옴표로 감싼 속성값) 하나뿐이므로
- * 아래 5글자 치환이면 이 문맥에서 이론적으로 완전하다. 제어문자/개행은 먼저 제거한다.
- */
-export function escapeAttr(raw: unknown): string {
-  return String(raw ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-/** 공백 정규화 + 길이 제한 (이스케이프 전에 자른다 — 엔티티가 반토막 나지 않도록) */
-export function clampText(raw: unknown, max: number): string {
-  const s = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  return s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`;
+/** 본문은 덤이다 — 만들다 실패해도 제목·설명은 나가야 한다 */
+async function tryBody(kind: SeoKind, make: () => string | Promise<string>): Promise<string | null> {
+  if (process.env.SEO_BODY === 'off') return null;
+  try { return await make(); } catch (err) {
+    logger.warn('SEO', `본문 생략(${kind}): ${(err as Error).message}`);
+    return null;
+  }
 }
 
 /** 경로 파라미터 검증 — 모든 PK가 Int이므로 정수만 허용 (경로 조작·ReDoS 여지 없음) */
@@ -162,26 +157,6 @@ export function parseSeoWork(raw: unknown): number | null {
   const n = Number(s);
   return n > 0 ? n : null;
 }
-
-/** og:image URL 화이트리스트 — https 절대경로 또는 /uploads/ 상대경로만 허용 */
-export function safeImageUrl(raw: unknown): string | null {
-  if (!raw) return null;
-  const v = String(raw).trim();
-  if (/^https:\/\/[^\s"'<>]+$/.test(v)) return v;
-  if (/^\/uploads\/[\w./-]+$/.test(v)) return `${baseUrl()}${v}`;
-  return null;
-}
-
-// 지역 이름은 lib/regions.ts 한 곳 — 여기 따로 적어 둔 표에 인천·대구·울산이 빠져 공유 미리보기에 'INCHEON' 이 그대로 찍혔다
-
-/** KST 달력 날짜 표기 (날짜 경계는 KST 기준 — CLAUDE.md Critical Constraints 14) */
-function fmtKst(d?: Date | null): string {
-  if (!d) return '';
-  const k = new Date(d.getTime() + 9 * 60 * 60 * 1000);
-  return `${k.getUTCFullYear()}.${String(k.getUTCMonth() + 1).padStart(2, '0')}.${String(k.getUTCDate()).padStart(2, '0')}`;
-}
-
-const joinParts = (parts: (string | undefined | null)[]) => parts.filter(Boolean).join(' · ');
 
 /** 메타 태그 블록 생성 — 값이 HTML이 되는 유일한 지점 */
 export function buildMetaTags(fields: SeoFields): string {
@@ -224,10 +199,6 @@ export function injectMeta(template: string, tags: string): string | null {
   );
 }
 
-/** 공개 노출 이름 — 닉네임 우선 (CLAUDE.md 공개 노출 정책) */
-const displayName = (u?: { name?: string | null; nickname?: string | null } | null) =>
-  (u?.nickname?.trim() || u?.name || '작가').trim();
-
 /**
  * DB 조회 — 가시성 조건(승인/탈퇴)을 여기서 못 박는다.
  * 노출 필드는 화이트리스트: 제목·지역·기간·한줄소개·대표이미지. 연락처/주소상세/이메일은 제외.
@@ -245,17 +216,32 @@ async function galleryFields(id: SeoId): Promise<SeoFields | null> {
       reviewCount: true,
       mainImage: true,
       images: { select: { url: true }, orderBy: { order: 'asc' }, take: 1 },
+      detailDesc: true,
+      openHours: true,
+      shows: { where: { status: 'APPROVED' }, orderBy: { startDate: 'desc' }, take: 30, select: { id: true, title: true, startDate: true, endDate: true } },
+      archives: { orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 50, select: { title: true, venue: true, period: true } },
     },
   });
   if (!g) return null;
   // 별점은 2026-09-10 에 없앴다 — 검색결과·카톡 미리보기에도 안 싣는다(있는 척하면 안 된다).
   // 리뷰 **개수**는 별점과 무관하므로 남긴다.
   const reviews = g.reviewCount > 0 ? `리뷰 ${g.reviewCount}개` : undefined;
+  const image = g.mainImage || g.images[0]?.url || null;
+  const body = await tryBody('gallery', async () => galleryBody({
+    ...g,
+    image,
+    // 이 갤러리 화면과 같은 범위 — 주관 공모 + 운영을 맡은 아트링크 주최 공모(위임은 아트링크 주최일 때만, 규칙 22)
+    exhibitions: await prisma.exhibition.findMany({
+      where: { status: 'APPROVED', OR: [{ galleryId: g.id }, { hostType: 'ADMIN', managers: { some: { galleryId: g.id } } }] },
+      orderBy: { deadline: 'desc' }, take: 30, select: { id: true, title: true, deadline: true },
+    }),
+  }));
   return {
     title: `${g.name} | 갤러리 - ArtLink`,
     description: joinParts([regionLabel(g.region), reviews, g.description]),
-    image: g.mainImage || g.images[0]?.url || null,
-    path: g.handle ? `/@${g.handle}` : `/galleries/${g.id}`,
+    image,
+    path: galleryPath(g),
+    body,
   };
 }
 
@@ -272,20 +258,27 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
         region: true,
         deadline: true,
         type: true,
-        gallery: { select: { name: true } },
+        gallery: { select: { id: true, name: true, handle: true } },
         images: { select: { url: true }, orderBy: { order: 'asc' }, take: 1 },
+        hostType: true, capacity: true, capacityMask: true, recruitOnly: true,
+        deadlineStart: true, selectionDeadline: true, exhibitStartDate: true, exhibitDate: true,
+        managers: { select: { gallery: { select: { id: true, name: true, handle: true, status: true } } } },
       },
     });
     if (!ex) return null;
-    const typeLabel = ex.type === 'ART_FAIR' ? '아트페어' : ex.type === 'GROUP' ? '단체전' : '개인전';
+    const typeLabel = exhibitionTypeLabel(ex.type);
+    const image = ex.imageUrl || ex.images[0]?.url || null;
+    const galleries = new Map((ex.gallery ? [ex.gallery] : []).map((g) => [g.id, g]));
+    if (ex.hostType === 'ADMIN') for (const { gallery: g } of ex.managers) if (g.status === 'APPROVED') galleries.set(g.id, g);
     return {
       // 아트링크 주최 공모는 주관 갤러리가 없을 수 있다(2026-09-10). 그땐 주최 이름을 빼고 '작가 모집'만 —
       // 갤러리 없이 올린 공고 대부분이 바깥 기관(미술관·문화재단)의 공모라 '아트링크 작가 모집'이면 아트링크가 뽑는 것처럼 읽힌다(2026-12-10)
       title: `${ex.title} | ${ex.gallery?.name ? `${ex.gallery.name} 작가 모집` : '작가 모집'} - ArtLink`,
       // 공모 소개는 서식 있는 글(HTML)일 수 있다 — 태그를 벗겨 글자만(2026-10-03)
       description: joinParts([regionLabel(ex.region), typeLabel, `마감 ${fmtKst(ex.deadline)}`, richTextPlain(ex.description)]),
-      image: ex.imageUrl || ex.images[0]?.url || null,
+      image,
       path: `/exhibitions/${id}`,
+      body: await tryBody(kind, () => exhibitionBody({ ...ex, imageUrl: image }, [...galleries.values()])),
     };
   }
 
@@ -298,7 +291,9 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       where: { id },
       select: {
         title: true, body: true, excerpt: true, images: true, cover: true, anonymous: true,
-        category: { select: { name: true } },
+        doc: true, categoryId: true, createdAt: true,
+        category: { select: { name: true, active: true } },
+        series: { select: { title: true, posts: { where: SERIES_VISIBLE, orderBy: [...SERIES_POST_ORDER], select: { id: true, title: true } } } },
         author: { select: { name: true, nickname: true, deletedAt: true } },
       },
     });
@@ -310,6 +305,18 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       description: joinParts([who, post.category?.name, (post.excerpt || post.body).replace(/\s+/g, ' ')]),
       image: postCover(post),   // 대표 사진(글쓴이가 고른 것, 없으면 첫 사진 — lib/postCover.ts)
       path: `/community/${id}`,
+      body: await tryBody(kind, async () => {
+        const [seen, related] = await Promise.all([
+          guestDoc(post),   // ⚠️ 회원만 읽는 칼럼은 앞부분만 — post.doc 을 바로 쓰지 말 것
+          post.category?.active
+            ? prisma.post.findMany({ where: { id: { not: id }, categoryId: post.categoryId, anonymous: false }, orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, title: true } })
+            : [],
+        ]);
+        return postBody({
+          title: post.title, author: post.anonymous ? '익명' : who ?? null, category: post.category?.name ?? null, createdAt: post.createdAt,
+          doc: seen.doc, series: post.anonymous ? null : post.series, related,
+        });
+      }),
     };
   }
 
@@ -327,6 +334,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       description: st.caption.replace(/\s+/g, ' ').trim() || `${who}님이 ArtStory에 올린 소식`,
       image: st.images[0] || null,
       path: `/feed?story=${id}`,
+      body: await tryBody(kind, () => storyBody(who, st.caption, st.images[0] ?? null)),
     };
   }
 
@@ -341,7 +349,8 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
         startDate: true,
         endDate: true,
         posterImage: true,
-        gallery: { select: { name: true } },
+        openingHours: true, admissionFee: true, artists: true,
+        gallery: { select: { id: true, name: true, handle: true } },
       },
     });
     if (!s) return null;
@@ -355,6 +364,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       ]),
       image: s.posterImage || null,
       path: `/shows/${id}`,
+      body: await tryBody(kind, () => showBody(s)),
     };
   }
 
@@ -362,12 +372,13 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
   if (kind !== 'portfolio') return null;
   const userWhere = typeof id === 'number' ? { id } : { handle: id.slice(1) };
   const p = await prisma.portfolio.findFirst({
-    where: { user: { ...userWhere, deletedAt: null } },
+    // 화면(`GET /portfolio/:id`)과 같은 조건 — 작가가 아니게 된 사람(역할 변경)의 홈페이지는 없는 페이지다(2026-12-19)
+    where: { user: { ...userWhere, deletedAt: null, role: 'ARTIST' } },
     select: {
-      biography: true,
+      biography: true, tagline: true, statement: true, career: true, seriesInfo: true,
       user: { select: { id: true, name: true, nickname: true, handle: true } },
       images: {
-        select: { id: true, url: true, title: true, medium: true, sizeText: true, year: true },
+        select: { id: true, url: true, title: true, medium: true, sizeText: true, year: true, description: true, series: true },
         orderBy: { order: 'asc' },
       },
     },
@@ -385,6 +396,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
       description: caption || `${artist} 작가의 작품`,
       image: w.url,
       path: `${base}?work=${w.id}`,
+      body: await tryBody(kind, () => workBody(w, artist, base)),
     };
   }
   return {
@@ -392,6 +404,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
     description: p.biography?.trim() || `${artist} 작가의 작품과 이력을 ArtLink에서 확인하세요.`,
     image: p.images[0]?.url || null,
     path: base,
+    body: await tryBody(kind, () => portfolioBody({ ...p, artist, works: p.images })),
   };
 }
 
@@ -402,6 +415,20 @@ const cache = new Map<string, { value: SeoFields | null; exp: number }>();
 /** 테스트 전용 — 케이스 간 캐시 격리 */
 export function clearSeoCache(): void {
   cache.clear();
+  cacheChars = 0;
+  clearListBodies();
+}
+
+/** 본문까지 들고 있게 되면서(2026-12-19) 개수만으로는 메모리를 못 막는다 — 글자 수 합도 본다(약 16MB) */
+const CACHE_MAX_CHARS = 8_000_000;
+let cacheChars = 0;
+const sizeOf = (f: SeoFields | null): number => f?.body?.length ?? 0;
+function remember(key: string, entry: { value: SeoFields | null; exp: number }): void {
+  const drop = (k: string) => { cacheChars -= sizeOf(cache.get(k)?.value ?? null); cache.delete(k); };
+  if (cache.has(key)) drop(key);
+  while (cache.size > 0 && (cache.size >= CACHE_MAX || cacheChars + sizeOf(entry.value) > CACHE_MAX_CHARS)) drop(cache.keys().next().value as string);
+  cache.set(key, entry);
+  cacheChars += sizeOf(entry.value);
 }
 
 async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -426,11 +453,7 @@ export async function getSeoFields(kind: SeoKind, id: SeoId, work: number | null
 
   const value = await withTimeout(fetchSeoFields(kind, id, work), DB_TIMEOUT_MS);
 
-  if (cache.size >= CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(key, { value, exp: now + CACHE_TTL_MS });
+  remember(key, { value, exp: now + CACHE_TTL_MS });
   return value;
 }
 
@@ -465,14 +488,14 @@ export function createSeoHandler(kind: SeoKind, loadTemplate: () => string | nul
       if (process.env.SEO_META === 'off') return next();
       if ((req as unknown as Record<symbol, unknown>)[SEO_RATE_LIMITED]) return next();
 
-      // 목록 화면 — DB 를 보지 않는다(정해 둔 제목·설명)
+      // 목록 화면 — 제목·설명은 정해 둔 글, 본문은 60초마다 뒤에서 새로 만드는 목록(`listBody` — DB 를 기다리지 않는다)
       if (kind === 'page') {
         const fields = pageFields(req.path);
         const template = fields ? loadTemplate() : null;
         const html = fields && template ? injectMeta(template, buildMetaTags(fields)) : null;
         if (!html) return next();
         res.set('Cache-Control', 'no-store');
-        res.type('html').send(html);
+        res.type('html').send(injectBody(html, await listBody(fields!.path, fields!.title, fields!.description)));
         return;
       }
 
@@ -494,7 +517,7 @@ export function createSeoHandler(kind: SeoKind, loadTemplate: () => string | nul
       if (!html) return next();
 
       res.set('Cache-Control', 'no-store');
-      res.type('html').send(html);
+      res.type('html').send(injectBody(html, fields.body));
     } catch (err) {
       logger.warn('SEO', `메타 주입 생략(${kind}): ${(err as Error).message}`);
       next();
