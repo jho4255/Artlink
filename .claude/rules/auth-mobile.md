@@ -224,3 +224,7 @@ paths:
     - 출시 전 할 일(사용자): Apple 개발자 계정 · Xcode 에서 팀 선택(서명) · Firebase iOS 앱 + APNs 키 · 카카오 콘솔 iOS 플랫폼 · Render `APPLE_TEAM_ID` · 개인정보처리방침의 앱 알림 문구에 iOS(APNs) 반영 여부 검토.
     - 회귀: frontend `native.test.ts`「iOS 앱」(6) · backend `asset-links.test.ts`(유니버설 링크 4) · `push.test.ts`(apns · ios 토큰 2).
     - 서명 팀(2026-12-23) — 애플 개발자 조직 계정 `Art Link Co., Ltd.`, 팀 ID `23R7MYQTQK`(비밀 아님) → `project.pbxproj` 의 `DEVELOPMENT_TEAM`(Debug·Release). Render `APPLE_TEAM_ID` 도 같은 값.
+    - **시작 화면은 앱이 그린다**(2026-12-23 사용자 요청 "로딩 화면 개선", `ShellViewController.swift LaunchOverlayView`) — Capacitor 시작 화면은 iOS 에서 끈다(`instanceDescriptor` 가 `launchShowDuration` 0 — 설정 파일은 안드로이드와 같이 써서 여기서만).
+      예전엔 로고가 3초 뒤 사라지고 사이트가 그려질 때까지 **빈 흰 화면**이 이어졌고, 그 화면이 안전 영역 안 뷰에 붙어 로고가 상태표시줄 높이만큼 내려앉았다.
+      지금은 LaunchScreen.storyboard 와 같은 그림·같은 자리(화면 전체)의 로고 + 가는 진행 줄(0.5초 안에 뜨면 안 보인다 · `estimatedProgress`) → 웹에 내용이 **그려진 뒤**(#root 높이 · 0.12초마다 물음) 흐려지며 걷힌다.
+      ⚠️ 못 그려도 10초 뒤엔 무조건 걷는다(`maxWait`) · 웹 코드는 그대로다(`SplashScreen.hide()` 는 iOS 에서 아무 일도 안 한다) · 로고 그림(`Splash`)을 바꾸면 진행 줄 자리(`layoutSubviews` 의 0.0775)도 볼 것. 안드로이드는 예전 그대로다.
