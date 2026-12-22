@@ -2968,6 +2968,24 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
   3 공고 내용(포스터 168px + 구분·지역·제목·모집 인원, 소개, 첨부) · 4 일정(`SchedulePicker` form, 칸 id `hosted-*`) · 5 추가 질문. 등록 로직(`submit`·`createMutation`·확인창)은 그대로.
 
 
+## iOS 앱 — 같은 껍데기 (2026-11-12, CLAUDE.md 80)
+
+안드로이드 앱(아래 절)을 iOS 로 옮겼다. **웹·서버는 한 벌** — 웹은 `lib/native.ts` 에 `nativePlatform()` 만 더했고, 서버는 FCM 메시지에 `apns` 블록과
+유니버설 링크 검증 파일(`/.well-known/apple-app-site-association`, `APPLE_TEAM_ID`)을 더했다.
+
+| 일 | 안드로이드 | iOS |
+|---|---|---|
+| 프로젝트 | `mobile/android`(Gradle) | `mobile/ios/App`(Xcode, SPM) |
+| 앱 전용 플러그인 `ArtLinkShell` | `ArtLinkShellPlugin.java` — `MainActivity.registerPlugin` | `ArtLinkShellPlugin.swift` — `ShellViewController.capacitorDidLoad` |
+| 화면 자리 | 상태표시줄 자리 흰색(테마) | `ShellContainerViewController` 가 WKWebView 를 안전 영역 안에만 |
+| 뒤로가기 | `backButton` → 창이면 Esc, 아니면 이전 화면 | 왼쪽 끝 밀기(`allowsBackForwardNavigationGestures`) |
+| 내려받기(주소) | DownloadListener → 시스템 | `shouldOverrideLoad`(`<a download>`·`/uploads/`) → 사파리 |
+| 푸시 토큰 | FCM 토큰 그대로 | `AppDelegate` 가 APNs → FCM 토큰으로 바꿔 플러그인에 |
+| Firebase 설정 | `google-services.json`(없으면 플러그인 미적용) | `GoogleService-Info.plist`(없으면 빌드 단계가 안 넣고 configure 안 함) |
+| 카카오 로그인 | 카카오 SDK v2-user 2.26.0, `AuthCodeHandlerActivity` | 카카오 iOS SDK 2.30.0, `SceneDelegate` 가 `kakao<키>://oauth` 처리 |
+| 앱으로 여는 링크 | App Links(`assetlinks.json`, `ANDROID_CERT_SHA256`) | 유니버설 링크(AASA, `APPLE_TEAM_ID`) — 경로 목록은 같다 |
+| 확인 도구 | `scripts/emu.sh` | `scripts/sim.sh` |
+
 ## 안드로이드 앱 — Capacitor 껍데기 + 푸시 (2026-11-09, CLAUDE.md 79)
 
 사용자 결정: 지금 모바일 웹과 **똑같은 화면**을 앱으로 싸고 알림만 더한다 · 안드로이드 먼저(iOS 는 Apple 개발자 계정·맥이 생긴 뒤). 계획·검증 체크리스트는 `mobile/PLAN.md`.

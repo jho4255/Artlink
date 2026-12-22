@@ -43,7 +43,7 @@ vi.mock('react-hot-toast', () => ({ default: { error: m.toastError, success: vi.
 import {
   isNativeApp, saveFile, shareLinkNative, handleBackButton, appPathFor, registerPush, forgetPushToken,
   openNotification, onPushReceived, safeFileName, cleanOldExports, SAVE_CHUNK_BYTES, EXPORT_KEEP_MS, PUSH_TOKEN_KEY, PUSH_ASKED_KEY,
-  nativeKakaoAvailable, nativeKakaoLogin,
+  nativeKakaoAvailable, nativeKakaoLogin, nativePlatform,
   __resetNativeForTests,
 } from '@/lib/native';
 import { triggerDownload } from '@/lib/operationPdf';
@@ -469,5 +469,77 @@ describe('소스 가드 — 설계가 조용히 무너지지 않게', () => {
     const vite = read(join(FRONT, 'vite.config.ts'));
     expect(vite).toMatch(/'\*\*\/capacitor-\*\.js'/);
     expect(vite).not.toMatch(/manualChunks[\s\S]{0,200}@capacitor/);   // 묶으면 __vitePreload 가 끌려가 모든 화면이 그 청크를 받는다
+  });
+});
+
+describe('iOS 앱 (2026-11-12, 규칙 100) — 같은 웹 코드, 네이티브만 다르다', () => {
+  const IOS = join(REPO, 'mobile/ios/App');
+
+  it('어느 앱인지 — 브라우저 null · 안드로이드 · iOS. 기기 토큰을 등록할 때 그 값을 보낸다', () => {
+    expect(nativePlatform()).toBeNull();
+    const w = window as unknown as { Capacitor?: unknown };
+    w.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+    expect(nativePlatform()).toBe('ios');
+    w.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+    expect(nativePlatform()).toBe('android');
+    w.Capacitor = { isNativePlatform: () => true };   // 옛 브리지 — 안드로이드로 친다
+    expect(nativePlatform()).toBe('android');
+    delete w.Capacitor;
+    expect(read(join(SRC, 'lib/native.ts'))).toContain("platform: nativePlatform() ?? 'android'");
+  });
+
+  it('★ ArtLinkShell 의 메서드·돌려주는 값이 안드로이드와 같다 — 웹은 한 코드라 한쪽에만 있으면 그 앱에서 실패한다', () => {
+    const swift = read(join(IOS, 'App/ArtLinkShellPlugin.swift'));
+    const java = read(join(REPO, 'mobile/android/app/src/main/java/cc/artlink/app/ArtLinkShellPlugin.java'));
+    const javaMethods = [...java.matchAll(/@PluginMethod\s+public void (\w+)\(/g)].map((x) => x[1]).sort();
+    const swiftMethods = [...swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)].map((x) => x[1]).sort();
+    expect(swiftMethods).toEqual(javaMethods);
+    for (const name of swiftMethods) expect(swift).toMatch(new RegExp(`@objc func ${name}\\(_ call: CAPPluginCall\\)`));
+    expect(swift).toContain('public let jsName = "ArtLinkShell"');
+    for (const key of ['versionName', 'versionCode', 'push', 'kakao', 'accessToken']) {
+      expect(swift, key).toContain(`"${key}"`);
+      expect(java, key).toContain(`"${key}"`);
+    }
+    for (const code of ['"CANCELLED"', '"FAILED"']) expect(swift).toContain(code);
+    // 플러그인을 실제로 등록하는 화면을 스토리보드와 SceneDelegate 가 둘 다 쓴다
+    expect(read(join(IOS, 'App/ShellViewController.swift'))).toContain('registerPluginInstance(ArtLinkShellPlugin())');
+    expect(read(join(IOS, 'App/SceneDelegate.swift'))).toContain('rootViewController = ShellContainerViewController()');
+    expect(read(join(IOS, 'App/Base.lproj/Main.storyboard'))).toContain('customClass="ShellContainerViewController"');
+  });
+
+  it('★ 웹 화면은 안전 영역 안에만 — 전체에 깔면 사이트 상단바가 시계·다이내믹 아일랜드 밑에, 하단 탭바가 홈 막대에 겹친다', () => {
+    const shell = read(join(IOS, 'App/ShellViewController.swift'));
+    expect(shell).toContain('web.topAnchor.constraint(equalTo: safe.topAnchor)');
+    expect(shell).toContain('web.bottomAnchor.constraint(equalTo: safe.bottomAnchor)');
+    // 밝은 화면으로 고정(안드로이드 styles.xml 과 같다) — 다크 모드 기기에서 첫 화면이 검게 뜨지 않게
+    expect(read(join(IOS, 'App/Info.plist'))).toMatch(/<key>UIUserInterfaceStyle<\/key>\s*<string>Light<\/string>/);
+  });
+
+  it('★ 카카오 네이티브 앱 키가 두 앱에서 같고, iOS 는 카카오톡에서 돌아오는 주소·카카오톡 확인 스킴을 갖는다', () => {
+    const android = /def kakaoNativeAppKey = "([0-9a-f]+)"/.exec(read(join(REPO, 'mobile/android/app/build.gradle')))?.[1];
+    const ios = [...read(join(IOS, 'App.xcodeproj/project.pbxproj')).matchAll(/KAKAO_NATIVE_APP_KEY = ([0-9a-f]+);/g)].map((x) => x[1]);
+    expect(android).toBeTruthy();
+    expect(ios).toEqual([android, android]);   // Debug · Release
+    const plist = read(join(IOS, 'App/Info.plist'));
+    expect(plist).toContain('<string>kakao$(KAKAO_NATIVE_APP_KEY)</string>');
+    expect(plist).toContain('<string>kakaokompassauth</string>');
+    expect(read(join(IOS, 'App/SceneDelegate.swift'))).toMatch(/AuthApi\.isKakaoTalkLoginUrl[\s\S]*AuthController\.handleOpenUrl/);
+  });
+
+  it('★ 푸시 — Firebase 설정 파일이 있을 때만 켜고(없이 configure 하면 죽는다), 웹에는 APNs 토큰이 아니라 FCM 토큰을 넘긴다', () => {
+    const app = read(join(IOS, 'App/AppDelegate.swift'));
+    expect(app.indexOf('forResource: "GoogleService-Info"')).toBeLessThan(app.indexOf('FirebaseApp.configure()'));
+    expect(app).toMatch(/Messaging\.messaging\(\)\.apnsToken = deviceToken[\s\S]*Messaging\.messaging\(\)\.token/);
+    expect(app).toContain('guard FirebaseApp.app() != nil');
+    expect(read(join(IOS, 'App/ArtLinkShellPlugin.swift'))).toContain('"push": FirebaseApp.app() != nil');
+    expect(read(join(IOS, 'App/App.entitlements'))).toContain('<key>aps-environment</key>');
+    expect(read(join(REPO, 'mobile/.gitignore'))).toContain('GoogleService-Info.plist');
+  });
+
+  it('@capacitor/ios 판 = @capacitor/core·android 판 · iOS 도 sync 뒤에 post-sync 를 돈다', () => {
+    const pkg = JSON.parse(read(join(REPO, 'mobile/package.json')));
+    expect(pkg.dependencies['@capacitor/ios']).toBe(pkg.dependencies['@capacitor/core']);
+    expect(pkg.dependencies['@capacitor/ios']).toBe(pkg.dependencies['@capacitor/android']);
+    expect(pkg.scripts['sync:ios']).toBe('cap sync ios && node scripts/post-sync.mjs ios');
   });
 });

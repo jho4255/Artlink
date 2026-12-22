@@ -6,7 +6,7 @@ import { validate } from '../middleware/validate';
 import '../lib/push'; // 벨 알림 → 기기 푸시 갈고리를 꽂는다(lib/push.ts 맨 아래)
 
 /**
- * 앱 기기 토큰 (2026-11-09, CLAUDE.md 규칙 79) — 안드로이드 앱(frontend lib/native.ts)이 로그인하면 등록, 로그아웃하면 지운다.
+ * 앱 기기 토큰 (2026-11-09, CLAUDE.md 규칙 79) — 앱(안드로이드·iOS — frontend lib/native.ts)이 로그인하면 등록, 로그아웃하면 지운다.
  */
 const router = Router();
 

@@ -8,7 +8,7 @@ import { pushBannerWanted, showPushBanner } from '@/lib/pushBanner';
 import { pokeChat } from '@/lib/chatCache';
 
 /**
- * 앱(안드로이드 껍데기 — 저장소 `mobile/`, Capacitor) 안에서만 다르게 하는 일 — **전부 여기 한 곳**(2026-11-09, CLAUDE.md 규칙 79).
+ * 앱(안드로이드·iOS 껍데기 — 저장소 `mobile/`, Capacitor) 안에서만 다르게 하는 일 — **전부 여기 한 곳**(2026-11-09, iOS 2026-11-12, CLAUDE.md 규칙 79·80).
  *
  * 앱은 artlink.cc 를 WebView 로 그대로 띄운다. 브라우저와 같은 코드가 돌고, 다른 점만 여기서 가른다:
  *  - 내려받기 — WebView 는 `<a download>` 를 무시한다(눌러도 아무 일 없음) → 파일로 써서 안드로이드 공유 창(저장·카톡·드라이브…)
@@ -16,6 +16,10 @@ import { pokeChat } from '@/lib/chatCache';
  *  - 뒤로가기 버튼 — 떠 있는 창이 있으면 그 창만(Esc 와 같은 길), 없으면 이전 화면, 첫 화면이면 앱을 내린다
  *  - 앱 링크(카카오톡에서 누른 artlink.cc 링크)·푸시 알림을 누르면 그 화면으로
  *  - 푸시 — 로그인하면 기기 토큰을 서버에 등록(PUT /push/tokens), 로그아웃하면 지운다(DELETE, 토큰이 곧 자격)
+ *
+ * iOS 는 같은 코드가 돈다. 다른 점: 뒤로가기 버튼이 없다(왼쪽 끝에서 미는 동작 — 네이티브가 켠다, backButton 이벤트는 오지 않는다) ·
+ *    알림 채널이 없다(createChannel 은 실패하고 무시된다) · 푸시 토큰은 네이티브가 APNs 토큰을 FCM 토큰으로 바꿔서 준다.
+ *    둘을 갈라야 하면 `nativePlatform()`.
  *
  * ⚠️ 판정은 `isNativeApp()` 하나 — 앱의 브리지가 문서 시작 때 심는 `window.Capacitor.isNativePlatform()` 이다.
  *    `@capacitor/core` 를 정적으로 import 하면 브라우저에서도 `window.Capacitor`(platform 'web')가 생기니 그걸로 판정하지 말 것.
@@ -25,7 +29,7 @@ import { pokeChat } from '@/lib/chatCache';
  * ⚠️ 웹은 계속 배포되지만 이미 설치된 앱의 네이티브 코드는 그대로다 — 새 네이티브 기능을 쓰려면 `shellInfo().versionCode` 로 가를 것.
  */
 
-type CapacitorGlobal = { isNativePlatform?: () => boolean };
+type CapacitorGlobal = { isNativePlatform?: () => boolean; getPlatform?: () => string };
 
 export function isNativeApp(): boolean {
   if (typeof window === 'undefined') return false;
@@ -36,12 +40,22 @@ export function isNativeApp(): boolean {
   }
 }
 
-// ─── 앱 정보(네이티브 ArtLinkShell 플러그인 — mobile/android/…/ArtLinkShellPlugin.java) ───
+/** 어느 앱인가 — 서버에 기기 토큰을 등록할 때 적는다(PUT /push/tokens 의 platform). 앱이 아니면 null */
+export function nativePlatform(): 'android' | 'ios' | null {
+  if (!isNativeApp()) return null;
+  try {
+    return (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor?.getPlatform?.() === 'ios' ? 'ios' : 'android';
+  } catch {
+    return 'android';
+  }
+}
+
+// ─── 앱 정보(네이티브 ArtLinkShell 플러그인 — mobile/android/…/ArtLinkShellPlugin.java · mobile/ios/App/App/ArtLinkShellPlugin.swift) ───
 
 export interface ShellInfo {
   versionName: string;
   versionCode: number;
-  /** 이 앱에 Firebase 설정(google-services.json)이 들어 있는가 — false 면 푸시를 등록하지 않는다(부르면 앱이 죽는다) */
+  /** 이 앱에 Firebase 설정(google-services.json · iOS 는 GoogleService-Info.plist)이 들어 있는가 — false 면 푸시를 등록하지 않는다(안드로이드는 부르면 앱이 죽는다) */
   push: boolean;
   /** 앱 카카오 로그인(폰의 카카오톡으로 바로)이 되는 판인가 — 2026-11-11. 없는 옛 앱이면 웹 카카오 로그인으로 */
   kakao?: boolean;
@@ -236,7 +250,7 @@ async function sendToken(token: string): Promise<void> {
   try { storage()?.setItem(PUSH_TOKEN_KEY, token); } catch { /* 저장소가 막혀도 등록은 한다 */ }
   if (currentUserId == null) return; // 로그아웃 뒤 늦게 온 토큰
   const { default: api } = await import('@/lib/axios');
-  await api.put('/push/tokens', { token, platform: 'android' }).catch(() => {});
+  await api.put('/push/tokens', { token, platform: nativePlatform() ?? 'android' }).catch(() => {});
 }
 
 /**
@@ -351,6 +365,7 @@ async function start(): Promise<void> {
   const info = await shellInfo();
   if (!info?.push) return;
   const { PushNotifications } = await import('@capacitor/push-notifications');
+  // (iOS 에는 채널이 없다 — 실패하고 넘어간다)
   await PushNotifications.createChannel({
     id: PUSH_CHANNEL,
     name: '아트링크 알림',

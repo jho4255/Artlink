@@ -115,6 +115,8 @@ cd frontend && npm test    # 46 통과
   상세 CLAUDE.md 규칙 87 · architecture.md 「ArtTalk 개편」 · 계획 `scratchpad/arttalk-renewal/PLAN.md`.
 - (2026-11-11 밤) **ArtTalk 잘림 수정 · 대화방 알림 끄기 · 카카오톡식 알림 · 작품 정보 [다음 작품] 맴돌기 수정 · 화면 전수 점검 하니스(미커밋)** — 로컬 DB 는 실서버 복제본(`artlink_prod`, 9월 말 판)으로
   다시 올렸다. 백엔드는 `DATABASE_URL=…/artlink_prod npm run dev`(`.env` 는 데모 그대로). 상세 `mobile/PLAN.md` §6.
+- (2026-11-12) **iOS 앱 포팅(미배포)** — `mobile/ios/`(Capacitor SPM), 규칙 100. 안드로이드와 같은 플러그인·카카오 SDK·FCM(APNs 토큰 변환)·유니버설 링크. 시뮬레이터에서 첫 화면·안전 영역·
+  카카오 인증 시트·뒤로 밀기까지 확인. 남은 것(사용자): Apple 개발자 계정·서명 팀 · Firebase iOS 앱 + APNs 키(`GoogleService-Info.plist`) · 카카오 콘솔 iOS 플랫폼 · Render `APPLE_TEAM_ID`. 푸시·유니버설 링크·실기기는 미검증.
 - (2026-11-11) **안드로이드 앱 — Firebase 연결, 실제 푸시 수신 확인(미커밋)** — 프로젝트 `artlink-56a2b`, 키 파일은 저장소 밖 `~/firebase/`, 로컬 `backend/.env` 에만 넣었다(Render 는 웹 배포 때).
   에뮬레이터에서 찾아 고친 것: 알림으로 켠 화면을 소개 팝업이 덮음(`lib/popupHold.ts`) · 문의 제목이 상단바 뒤로 숨음(옛 WebView 가 scroll-margin 무시, `lib/scrollToTarget.ts`). 결과 `mobile/PLAN.md` §6.
 - (2026-11-09) **안드로이드 앱 개발 시작(미배포·미커밋)** — artlink.cc 를 그대로 띄우는 Capacitor 껍데기(`mobile/`) + 푸시 알림. 웹 쪽 분기는 `lib/native.ts` 한 곳, 푸시는 서버 `lib/push.ts` 한 곳(벨 알림이 생기면 기기로도).

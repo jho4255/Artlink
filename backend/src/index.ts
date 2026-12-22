@@ -13,7 +13,7 @@ dotenv.config();
 import { errorHandler } from './middleware/errorHandler';
 import logger from './lib/logger';
 import { staticCacheControl } from './lib/staticCache';
-import { assetLinksJson } from './lib/assetLinks';
+import { assetLinksJson, appleAppSiteAssociationJson } from './lib/assetLinks';
 import authRoutes from './routes/auth';
 import heroRoutes from './routes/hero';
 import galleryRoutes from './routes/gallery';
@@ -227,6 +227,12 @@ app.use('/api', (_req, res) => {
 // ⚠️ SPA 폴백보다 앞이어야 한다 — express.static 은 점(.)으로 시작하는 폴더를 내보내지 않고, 폴백이 HTML 을 주면 검증이 실패한다.
 app.get('/.well-known/assetlinks.json', (_req, res) => {
   const body = assetLinksJson();
+  if (!body) { res.status(404).end(); return; }
+  res.set('Cache-Control', 'no-cache').json(body);
+});
+// iOS 유니버설 링크 검증 파일(2026-11-12, 규칙 100) — 확장자가 없는 주소지만 JSON 으로 내보내야 한다. 환경 변수 APPLE_TEAM_ID
+app.get('/.well-known/apple-app-site-association', (_req, res) => {
+  const body = appleAppSiteAssociationJson();
   if (!body) { res.status(404).end(); return; }
   res.set('Cache-Control', 'no-cache').json(body);
 });

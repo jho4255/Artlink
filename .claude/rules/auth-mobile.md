@@ -190,3 +190,37 @@ paths:
       `curl -s https://api.ipify.org`(나가는 IP) → check-host.net 으로 다른 곳에서 닿는지 → 그 IP 만이면 중계를 켜고 카카오 데브톡에 해제 요청.
     - 회귀: backend `kakao-relay.test.ts`(9 — 기본은 카카오로 바로·비밀 안 보냄 · 중계 주소면 세 경로 모두 중계 + 비밀 · http 무시 · 못 닿으면 503 · 중계 404/502 → 503 ·
       Worker: 비밀 틀림·경로 밖 404 · 맞으면 그대로 넘김(머리 둘만) · 카카오 실패 502) · `kakao-login.test.ts`.
+
+100. **iOS 앱 — 안드로이드 앱(규칙 79)과 같은 껍데기** (2026-11-12, `mobile/ios/`. 맥 + Xcode 필요 — 시뮬레이터 `bash mobile/scripts/sim.sh dev`)
+    - **웹 코드는 하나다.** `lib/native.ts` 가 두 앱에서 그대로 돈다(내려받기 → 공유 창 · 링크 공유 · 앱 링크 · 푸시 · 앱 카카오 로그인). 갈라야 하면 `nativePlatform()`('android'|'ios') —
+      기기 토큰 등록(`PUT /push/tokens` 의 platform)이 이걸 쓴다. `ArtLinkShell` 의 **메서드 이름·돌려주는 값은 두 플랫폼이 같아야 한다**(`native.test.ts` 가 Java·Swift 소스를 대조).
+      ⚠️ `info().versionCode` 는 플랫폼마다 따로 간다 — 새 네이티브 기능을 가를 땐 플랫폼과 함께 볼 것.
+    - **패키지**: Capacitor 는 SPM(CocoaPods 없음). `CapApp-SPM/Package.swift` 는 `cap sync` 가 다시 쓴다 — 손대지 말 것. 카카오 SDK(2.30.0)·Firebase(13.1.1)는
+      **Xcode 프로젝트(`project.pbxproj`)에 직접** 걸었다(판 고정). 앱 전용 코드는 `ios/App/App/` 의 네 파일: `ArtLinkShellPlugin.swift` · `ShellViewController.swift` · `AppDelegate.swift` · `SceneDelegate.swift`.
+    - ⚠️⚠️ **웹 화면은 안전 영역 안에만 놓는다**(`ShellContainerViewController`) — Capacitor 기본은 WKWebView 를 화면 전체에 깔아 사이트 상단바가 시계·다이내믹 아일랜드 밑에,
+      하단 탭바가 홈 막대에 겹쳤다(시뮬레이터 실측). 사이트는 `viewport-fit=cover` 가 아니라 `env(safe-area-inset-*)` 가 0 이다. 웹(상단바 + `sticky top-16` 탭 줄들)을 고치면
+      브라우저 사용자에게도 가므로 **앱이 자리를 비운다**(비운 자리는 흰색). `capacitor.config` 의 `ios.contentInset` 으로 풀지 말 것 — 내용이 상태표시줄 밑으로 비쳐 스크롤된다.
+    - **뒤로가기** = 왼쪽 끝에서 미는 동작(`allowsBackForwardNavigationGestures`, `ShellViewController.capacitorDidLoad`). 안드로이드의 `backButton` 이벤트는 오지 않는다 —
+      떠 있는 창은 그 창의 닫기 버튼으로 닫는다(밀면 창이 아니라 화면이 넘어간다).
+    - **내려받기**: `<a download>`·같은 서버의 `/uploads/` 파일은 `shouldOverrideLoad` 가 사파리로 넘긴다(WKWebView 안에서 PDF 가 열리면 돌아올 길이 없다). 새 창(`target=_blank`)·바깥 주소는 Capacitor 가 원래 시스템으로 보낸다.
+      ⚠️ 안드로이드의 '바깥 사이트 HTTP 오류 페이지는 가리지 않는다' · `intent://` 처리는 iOS 에 없다 — Capacitor iOS 는 HTTP 오류로 화면을 바꾸지 않고(연결 실패만 offline.html), iOS 에는 intent 주소가 없다.
+    - **푸시**: 서버는 그대로 FCM 한 길. `AppDelegate` 가 APNs 토큰을 **FCM 토큰으로 바꿔** Capacitor 푸시 플러그인에 넘긴다(웹은 안드로이드와 같은 'registration' 이벤트를 받는다).
+      `GoogleService-Info.plist` 는 커밋하지 않는다(`mobile/.gitignore`) — `ios/App/App/` 에 두면 빌드 단계 'Copy GoogleService-Info.plist' 가 앱에 넣고, 없으면 `FirebaseApp.configure()` 를 부르지 않아
+      `info().push=false`(웹이 등록을 건너뛴다). ⚠️ 파일 없이 configure 하면 앱이 죽는다. 서버 `buildMessage` 는 `apns` 블록(소리 · `apns-collapse-id`/thread = 안드로이드 tag 의 짝, 64바이트 넘으면 싣지 않음)을 함께 보낸다.
+      알림 채널은 iOS 에 없다(`createChannel` 은 실패하고 무시된다). 앱을 보고 있을 때는 안드로이드처럼 시스템 알림 대신 웹 배너(`presentationOptions` 를 넣지 말 것).
+      ⚠️ 실제 수신에는 Firebase 콘솔에 **iOS 앱 등록 + APNs 인증 키(.p8) 올리기**가 필요하다 — 아직 안 했다(2026-11-12 기준 푸시 미검증).
+    - **카카오 로그인**: 카카오 iOS SDK — 카카오톡 → 없거나 실패하면 카카오 계정 화면(시스템 인증 시트). 돌아오는 주소 `kakao<네이티브 앱 키>://oauth` 는 `SceneDelegate` 가 SDK 에 넘긴다(웹 `appUrlOpen` 으로 보내지 않는다).
+      키는 빌드 설정 `KAKAO_NATIVE_APP_KEY`(Debug·Release 두 곳, 안드로이드 `build.gradle` 과 같은 값 — 테스트가 대조) → Info.plist 가 URL 스킴을 만든다. 서버 쪽(`/auth/kakao/native`, `KAKAO_APP_ID`)은 그대로.
+      ⚠️ 카카오 콘솔에 **iOS 플랫폼(번들 ID `cc.artlink.app`)** 을 등록해야 실제 로그인이 된다.
+    - **유니버설 링크**: `App.entitlements` 의 `applinks:artlink.cc` + 서버 `/.well-known/apple-app-site-association`(`lib/assetLinks.ts appleAppSiteAssociationJson`, 환경 변수 **`APPLE_TEAM_ID`** — 없으면 404).
+      경로(`APP_LINK_PATHS`)는 안드로이드 매니페스트와 **같은 목록**이어야 한다(백엔드 테스트가 대조) — 규칙 79 의 '/' 전체로 열지 말 것이 그대로 적용된다.
+    - **비밀번호 자동 채우기(Face ID)**(2026-11-24 사용자 결정: Face ID 는 넣고 **애플 로그인은 넣지 않는다**) — 우리가 만든 생체 인증 코드는 없다. iOS 의 iCloud 키체인이
+      이메일 로그인 칸에 artlink.cc 로 저장된 비밀번호를 Face ID 확인 뒤 채운다. 필요한 건 짝 둘: `App.entitlements` 의 `webcredentials:artlink.cc` + AASA 의 `webcredentials`(같은 `APPLE_TEAM_ID`).
+      칸 표시가 맞아야 iOS 가 알아본다 — 로그인 `username`·`current-password`, 가입·재설정(`EmailVerifyField`) `username`·`new-password`, 인증번호 `one-time-code`. ⚠️ 이메일 칸을 `email` 로 되돌리지 말 것(새 비밀번호를 그 계정으로 묶지 않는다).
+      ⚠️ `LocalAuthentication`(앱 잠금)을 넣게 되면 Info.plist 에 `NSFaceIDUsageDescription` 필수 — 없으면 앱이 죽는다.
+    - 밝은 화면 고정(`UIUserInterfaceStyle=Light`) · 사진/카메라/마이크 사용 설명(파일 올리기 칸이 카메라를 열 때 없으면 앱이 죽는다) · `NSAllowsLocalNetworking`(개발 서버 http://localhost) · 수출 규정 `ITSAppUsesNonExemptEncryption=false`.
+    - 시뮬레이터 실측(2026-11-12, iPhone 18 Pro Max · 로컬 개발 서버): 첫 화면 · 위아래 안전 영역 · 개발자 로그인 · [카카오로 로그인] → 플러그인 → 카카오 인증 시트 → 취소(조용히 멈춤) · 왼쪽 끝 밀기로 이전 화면.
+      **확인하지 못한 것**: 푸시 수신(Firebase iOS 설정 없음) · 유니버설 링크(팀 ID·서버 배포 필요) · 카카오 로그인 끝까지(콘솔 등록 필요) · 파일 공유 창 · 실기기.
+    - 출시 전 할 일(사용자): Apple 개발자 계정 · Xcode 에서 팀 선택(서명) · Firebase iOS 앱 + APNs 키 · 카카오 콘솔 iOS 플랫폼 · Render `APPLE_TEAM_ID` · 개인정보처리방침의 앱 알림 문구에 iOS(APNs) 반영 여부 검토.
+    - 회귀: frontend `native.test.ts`「iOS 앱」(6) · backend `asset-links.test.ts`(유니버설 링크 4) · `push.test.ts`(apns · ios 토큰 2).
+    - 서명 팀(2026-12-23) — 애플 개발자 조직 계정 `Art Link Co., Ltd.`, 팀 ID `23R7MYQTQK`(비밀 아님) → `project.pbxproj` 의 `DEVELOPMENT_TEAM`(Debug·Release). Render `APPLE_TEAM_ID` 도 같은 값.

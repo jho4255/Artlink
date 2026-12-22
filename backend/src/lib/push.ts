@@ -5,7 +5,7 @@ import { prisma, setNotificationHook } from './prisma';
 import { splitChatNotice } from './chat';
 
 /**
- * 안드로이드 앱 푸시 알림 (2026-11-09, CLAUDE.md 규칙 79) — 벨 알림(Notification)을 그 사람의 기기로도 보낸다.
+ * 앱(안드로이드·iOS) 푸시 알림 (2026-11-09, iOS 2026-11-12, CLAUDE.md 규칙 79·80) — 벨 알림(Notification)을 그 사람의 기기로도 보낸다.
  *
  * ⚠️ **보내는 곳은 여기 한 곳**이다. 알림을 만드는 코드(15개 파일 34곳)는 그대로 두고, Prisma 미들웨어(lib/prisma.ts 의 갈고리 —
  *    이 파일이 맨 아래에서 꽂는다)가 Notification 쓰기를 보고 `queuePush(pushItemsFor(...))` 를 부른다. 새 알림을 만들 때 따로 할 일이 없다.
@@ -159,6 +159,11 @@ function getMessagingClient(): Promise<Messaging> {
   return messagingPromise;
 }
 
+/** APNs 의 collapse-id 는 64바이트까지 — 넘으면 APNs 가 그 알림을 거절하므로 아예 싣지 않는다(겹쳐 보일 뿐 알림은 간다) */
+export function apnsCollapseId(tag: string | null | undefined): string | null {
+  return tag && Buffer.byteLength(tag, 'utf8') <= 64 ? tag : null;
+}
+
 export function buildMessage(token: string, item: PushItem): Message {
   const body = item.body.length > BODY_MAX ? `${item.body.slice(0, BODY_MAX - 1)}…` : item.body;
   return {
@@ -169,6 +174,11 @@ export function buildMessage(token: string, item: PushItem): Message {
     android: {
       priority: 'high',
       notification: { channelId: PUSH_CHANNEL_ID, color: '#c4302b', ...(item.tag ? { tag: item.tag } : {}) },
+    },
+    // iOS(FCM 이 APNs 로 넘긴다) — 소리는 적어야 난다(안드로이드는 채널이 정한다). 같은 collapse-id 면 새것이 옛것을 대신한다(안드로이드 tag 의 짝)
+    apns: {
+      ...(apnsCollapseId(item.tag) ? { headers: { 'apns-collapse-id': apnsCollapseId(item.tag)! } } : {}),
+      payload: { aps: { sound: 'default', ...(item.tag ? { threadId: item.tag } : {}) } },
     },
   };
 }

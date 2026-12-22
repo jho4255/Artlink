@@ -28,7 +28,7 @@ ArtLink — 갤러리-아티스트 매칭 모바일웹 플랫폼 (PWA). 3가지 
 | `.claude/rules/chat.md` | ArtTalk(대화) | 33, 87 · '대화 — 갠톡' |
 | `.claude/rules/community-story.md` | 커뮤니티 · ArtStory · 멘션 · 이웃 · 시리즈 · 칼럼 회원만 읽기 · 읽는 시간 없음 | 80, 81, 94, 95, 98 · '커뮤니티 · 소셜' · '@멘션 · 하이라이트' · '커뮤니티 (1단계' |
 | `.claude/rules/admin.md` | 관리자 화면 · 통계 · 1:1 문의 알림 | 58, 64, 78, 89 |
-| `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드 앱 · 카카오 | 52, 66, 79, 86 |
+| `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드/iOS 앱 · 카카오 | 52, 66, 79, 86, 100 |
 | `.claude/rules/images.md` | 업로드 이미지 · 썸네일 | 21b, 55 |
 | `.claude/rules/seo.md` | 검색 노출(robots · 사이트맵 · 페이지 제목 · 첫 HTML 의 본문) · 로봇 거르기(조회수·방문 통계) | 97, 99 (마커는 이 파일 25) |
 | `.claude/rules/ui-scenarios.md` | 유저 시나리오 · 공통 화면(Navbar·하단 탭바·마이페이지) | '유저 시나리오 및 UI 로직 상세' 절 |
@@ -65,6 +65,10 @@ sudo service postgresql start
 bash mobile/scripts/emu.sh start         # 윈도우 에뮬레이터(ArtLink_Pixel7) 띄우고 부팅 대기
 bash mobile/scripts/emu.sh dev           # 앱이 로컬 개발 서버(localhost:5173)를 보게 빌드·설치·실행
 bash mobile/scripts/emu.sh shot | dump | tapon "<글자>" | pageurl | js "<식>"   # 확인 도구
+
+# iOS 앱(mobile/ios, 규칙 100) — 맥 + Xcode. 시뮬레이터는 맥의 localhost 를 그대로 본다
+bash mobile/scripts/sim.sh dev           # 앱이 로컬 개발 서버(localhost:5173)를 보게 sync·빌드·설치·실행
+bash mobile/scripts/sim.sh shot | url <주소> | push <json> | log       # 확인 도구
 
 # ⚠️ 고친 게 화면에 안 나오면 **dev 서버가 겹쳐 떴는지 먼저 볼 것** (2026-09-04 실제로 겪음)
 #    run_web.sh 를 여러 번 돌리면 vite 가 5173→5174→5175 로 밀려 뜨고, tsx watch 도 여러 개가 된다.
@@ -257,7 +261,7 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 - ⚠️ **배포 전 검증은 `npm run build`로** — `tsc --noEmit`은 테스트 파일을 검사하지 않아 통과하지만, 실제 빌드는 `tsc -b && vite build`라 테스트까지 검사한다. 실제로 테스트의 타입 오류로 배포가 실패한 적 있다(2026-08-03).
 - **모놀리스 배포**: Backend Express가 Frontend `dist/`도 서빙
 - **안드로이드 앱(규칙 79)** 환경 변수 — `KAKAO_APP_ID`(카카오 콘솔의 앱 ID 숫자 — 앱 카카오 로그인 토큰 확인, 없으면 그 길만 503) · `FIREBASE_SERVICE_ACCOUNT`(Firebase 서비스 계정 JSON 또는 base64 · **저장소·문서에 적지 말 것**, 없으면 푸시 꺼짐) ·
-  `PUSH=off`(코드 배포 없이 푸시 끄기) · `ANDROID_CERT_SHA256`(App Links 지문, 쉼표 구분 — Play 앱 서명 키). 앱 자체는 스토어로 나가고 웹 배포와 따로다
+  `PUSH=off`(코드 배포 없이 푸시 끄기) · `ANDROID_CERT_SHA256`(App Links 지문, 쉼표 구분 — Play 앱 서명 키) · `APPLE_TEAM_ID`(iOS 유니버설 링크·비밀번호 자동 채우기 — 애플 개발자 팀 ID 10자, 규칙 100). 앱 자체는 스토어로 나가고 웹 배포와 따로다
 - **카카오 중계(규칙 86)** 환경 변수 — `KAKAO_AUTH_URL`·`KAKAO_API_URL`(비우면 카카오로 바로) · `KAKAO_RELAY_SECRET`(Worker `RELAY_SECRET` 과 같은 값 · **저장소·문서에 적지 말 것**). 설치는 `infra/cloudflare/README.md`
 - **이미지 업로드**: Cloudinary 환경변수 유무로 자동 전환 (있으면 Cloudinary, 없으면 디스크)
 - **정적 파일 캐시**(`backend/src/lib/staticCache.ts`, 2026-10-04): 해시 번들 `assets/` 만 1년 immutable · 앱 셸(index.html·sw.js…) no-store · **그 밖의 고정 이름 파일은 no-cache**(ETag 304).

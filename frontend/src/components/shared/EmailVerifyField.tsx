@@ -109,7 +109,8 @@ export default function EmailVerifyField({ purpose, verified, onVerified, onRese
             id={`ev-email-${purpose}`}
             type="email"
             inputMode="email"
-            autoComplete="email"
+            // 'username' — 가입·비밀번호 재설정 폼에서 iCloud 키체인이 새 비밀번호를 **이 이메일 계정**으로 저장한다('email' 이면 연락처로만 본다)
+            autoComplete="username"
             value={email}
             onChange={(e) => {
               setEmail(e.target.value);

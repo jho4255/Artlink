@@ -13,7 +13,7 @@ vi.mock('firebase-admin/app', () => ({
 vi.mock('firebase-admin/messaging', () => ({ getMessaging: () => ({ sendEach: fcm.sendEach }) }));
 
 import { request, cleanDb, seedUsers, authToken, testPrisma } from './helpers';
-import { pushIdle, pushItemsFor, buildMessage, __resetPushForTests, PUSH_CHANNEL_ID, PUSH_TITLES, pushTitle } from '../lib/push';
+import { pushIdle, pushItemsFor, buildMessage, apnsCollapseId, __resetPushForTests, PUSH_CHANNEL_ID, PUSH_TITLES, pushTitle } from '../lib/push';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -268,5 +268,23 @@ describe('pushItemsFor · buildMessage (순수 판정)', () => {
     expect(m.notification.body.endsWith('…')).toBe(true);
     expect(Object.values(m.data).every((v) => typeof v === 'string')).toBe(true);
     expect(m.data.linkUrl).toBe('/');
+  });
+  it('★ iOS(apns) — 소리를 싣고, 같은 tag 는 collapse-id·thread 로 묶는다. 64바이트를 넘는 tag 는 collapse-id 에 싣지 않는다(APNs 가 거절한다)', () => {
+    type Apns = { apns: { headers?: Record<string, string>; payload: { aps: { sound?: string; threadId?: string } } } };
+    const chat = buildMessage('t', { userId: 1, body: 'b', type: 'CHAT_MESSAGE', tag: 'chat:7' }) as unknown as Apns;
+    expect(chat.apns.payload.aps.sound).toBe('default');
+    expect(chat.apns.payload.aps.threadId).toBe('chat:7');
+    expect(chat.apns.headers).toEqual({ 'apns-collapse-id': 'chat:7' });
+    const plain = buildMessage('t', { userId: 1, body: 'b' }) as unknown as Apns;
+    expect(plain.apns.headers).toBeUndefined();
+    expect(plain.apns.payload.aps).toEqual({ sound: 'default' });
+    const long = '가'.repeat(30);   // 90바이트
+    expect(apnsCollapseId(long)).toBeNull();
+    expect((buildMessage('t', { userId: 1, body: 'b', tag: long }) as unknown as Apns).apns.headers).toBeUndefined();
+    expect(apnsCollapseId('x'.repeat(64))).toBe('x'.repeat(64));
+  });
+  it('iOS 기기 토큰도 등록된다(platform ios)', async () => {
+    expect((await putToken(1, 'ARTIST', TOKEN_A, 'ios')).status).toBe(200);
+    expect(await testPrisma.pushToken.findFirstOrThrow({ where: { token: TOKEN_A } })).toMatchObject({ platform: 'ios', userId: 1 });
   });
 });

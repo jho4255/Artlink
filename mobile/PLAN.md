@@ -241,3 +241,7 @@
   · 웹 수정 커밋(37fc4e9)의 실서버 배포 push 는 이 환경 권한에 막혀 사용자가 직접 실행해야 한다.
 - 2026-11-11 (배포): 사용자 결정 "앱 브랜치까지 배포하자". 개인정보처리방침 최종 수정일 → 2026-11-11. Render 는 서비스 하나 그대로(앱도 같은 서버·DB),
   환경 변수 둘만 추가(`KAKAO_APP_ID`·`FIREBASE_SERVICE_ACCOUNT` — 값은 `~/firebase/RENDER_FIREBASE_SERVICE_ACCOUNT.txt`, 저장소 밖). 배포 push 는 사용자가 직접.
+- 2026-11-12 (iOS): 사용자 요청 "aos 있는 거 ios 로 포팅". `mobile/ios/`(Capacitor 8.6 · SPM) — 규칙 100. 안드로이드와 같은 `ArtLinkShell`(info·kakaoLogin) ·
+  카카오 iOS SDK 2.30.0 · Firebase 13.1.1(APNs → FCM 토큰) · 유니버설 링크(`APPLE_TEAM_ID`) · 안전 영역 컨테이너 · 왼쪽 끝 밀기 = 뒤로. 웹은 `nativePlatform()` 하나만 추가, 서버는 `apns` 블록과 AASA 라우트.
+  시뮬레이터(iPhone 18 Pro Max, 로컬 개발 서버)에서 본 것: 첫 화면 · 안전 영역 · 개발자 로그인 · 카카오 버튼 → 인증 시트 → 취소 · 뒤로 밀기.
+  **못 본 것**: 푸시(Firebase iOS 앱·APNs 키 없음) · 유니버설 링크 · 카카오 로그인 끝까지(콘솔에 iOS 플랫폼 미등록) · 파일 공유 창 · 실기기. 남은 일은 README 「iOS」.
