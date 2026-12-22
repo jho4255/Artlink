@@ -230,4 +230,5 @@ paths:
       ⚠️ 못 그려도 10초 뒤엔 무조건 걷는다(`maxWait`) · 웹 코드는 그대로다(`SplashScreen.hide()` 는 iOS 에서 아무 일도 안 한다) · 로고 그림(`Splash`)을 바꾸면 진행 줄 자리(`layoutSubviews` 의 0.0775)도 볼 것. 안드로이드는 예전 그대로다.
     - **입력 칸 자동 확대를 끈다**(2026-12-23 실기기 — 이메일 칸을 누르면 확대된 채 돌아오지 않았다, `ShellViewController.webViewConfiguration`). iOS 는 글자가 16px 보다 작은 칸에 커서가 가면 저절로 확대하는데,
       앱은 손가락 확대가 꺼져 있어(Capacitor 기본 `zoomEnabled` false — 안드로이드 앱도 같다) 되돌릴 길이 없었다. 앱이 뷰포트에 `maximum-scale=1` 을 얹고(문서가 끝날 때 넣는 스크립트) `ignoresViewportScaleLimits` 를 켠다.
-      ⚠️ 웹 `index.html` 의 뷰포트는 고치지 말 것(브라우저·안드로이드에서는 손가락 확대까지 막는다). 손가락 확대를 켜려면 `capacitor.config.ts` 의 `ios.zoomEnabled`(포트폴리오 PDF 를 키워 읽는 규칙 70 은 앱에서는 아직 안 된다).
+      ⚠️ 웹 `index.html` 의 뷰포트는 고치지 말 것(브라우저·안드로이드에서는 손가락 확대까지 막는다).
+      **손가락 확대는 iOS 앱에서 켰다**(같은 날 사용자 결정 "확대 켜줘" — `instanceDescriptor` 의 `zoomingEnabled`, 포트폴리오 PDF·작품 사진을 키워 본다). 안드로이드 앱은 꺼진 그대로다(`android.zoomEnabled`).

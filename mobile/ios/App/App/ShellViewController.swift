@@ -16,13 +16,15 @@ class ShellViewController: CAPBridgeViewController {
         splash["launchShowDuration"] = 0
         plugins["SplashScreen"] = splash
         descriptor.pluginConfigurations = plugins
+        // 손가락으로 벌려 확대·축소(2026-12-23 사용자 결정 "확대 켜줘") — 포트폴리오 PDF·작품 사진을 키워 본다. Capacitor 기본은 꺼짐
+        descriptor.zoomingEnabled = true
         return descriptor
     }
 
     // 입력 칸을 누르면 화면이 확대된 채 돌아오지 않던 것(2026-12-23 실기기) — iOS 는 글자가 16px 보다 작은 칸에 커서가 가면 저절로 확대한다
     // (사이트 입력 칸은 대부분 14px). 뷰포트에 maximum-scale=1 을 얹으면 그 자동 확대가 없어지고, `ignoresViewportScaleLimits` 로
-    // 손가락 확대를 켰을 때(`zoomEnabled`)도 막히지 않는다(사파리와 같은 조합).
-    // ⚠️ 지금 앱은 손가락 확대가 꺼져 있다(Capacitor 기본 — 안드로이드 앱도 같다). 그래서 자동 확대가 한 번 걸리면 되돌릴 방법이 없었다.
+    // 손가락 확대(위 `zoomingEnabled`)는 막히지 않는다(사파리와 같은 조합).
+    // 처음엔 손가락 확대가 꺼져 있어(Capacitor 기본) 자동 확대가 한 번 걸리면 되돌릴 방법이 없었다.
     // ⚠️ 웹(index.html)의 뷰포트를 고치지 말 것 — 안드로이드 앱·브라우저에서는 maximum-scale 이 손가락 확대까지 막는다.
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let configuration = super.webViewConfiguration(for: instanceConfiguration)
