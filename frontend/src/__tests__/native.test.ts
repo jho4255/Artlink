@@ -515,11 +515,15 @@ describe('iOS 앱 (2026-11-12, 규칙 100) — 같은 웹 코드, 네이티브�
     expect(read(join(IOS, 'App/Info.plist'))).toMatch(/<key>UIUserInterfaceStyle<\/key>\s*<string>Light<\/string>/);
   });
 
-  it('★ 카카오 네이티브 앱 키가 두 앱에서 같고, iOS 는 카카오톡에서 돌아오는 주소·카카오톡 확인 스킴을 갖는다', () => {
+  it('★ 카카오 네이티브 앱 키 — iOS 는 Debug·Release 가 같은 키이고, 카카오톡에서 돌아오는 주소·카카오톡 확인 스킴을 갖는다', () => {
     const android = /def kakaoNativeAppKey = "([0-9a-f]+)"/.exec(read(join(REPO, 'mobile/android/app/build.gradle')))?.[1];
     const ios = [...read(join(IOS, 'App.xcodeproj/project.pbxproj')).matchAll(/KAKAO_NATIVE_APP_KEY = ([0-9a-f]+);/g)].map((x) => x[1]);
-    expect(android).toBeTruthy();
-    expect(ios).toEqual([android, android]);   // Debug · Release
+    expect(android).toMatch(/^[0-9a-f]{32}$/);
+    // 2026-12-23: 카카오 콘솔이 플랫폼마다 네이티브 앱 키를 따로 준다 — iOS 키는 안드로이드 키와 다르다(같은 카카오 앱, 서버 KAKAO_APP_ID 는 하나).
+    //   번들 ID cc.artlink.app 은 iOS 키에만 등록돼 있다. 안드로이드 키로 '맞추지' 말 것 — iOS 카카오 로그인이 죽는다.
+    expect(ios).toHaveLength(2);               // Debug · Release
+    expect(ios[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ios[1]).toBe(ios[0]);
     const plist = read(join(IOS, 'App/Info.plist'));
     expect(plist).toContain('<string>kakao$(KAKAO_NATIVE_APP_KEY)</string>');
     expect(plist).toContain('<string>kakaokompassauth</string>');

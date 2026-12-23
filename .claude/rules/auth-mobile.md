@@ -210,8 +210,9 @@ paths:
       알림 채널은 iOS 에 없다(`createChannel` 은 실패하고 무시된다). 앱을 보고 있을 때는 안드로이드처럼 시스템 알림 대신 웹 배너(`presentationOptions` 를 넣지 말 것).
       ⚠️ 실제 수신에는 Firebase 콘솔에 **iOS 앱 등록 + APNs 인증 키(.p8) 올리기**가 필요하다 — 아직 안 했다(2026-11-12 기준 푸시 미검증).
     - **카카오 로그인**: 카카오 iOS SDK — 카카오톡 → 없거나 실패하면 카카오 계정 화면(시스템 인증 시트). 돌아오는 주소 `kakao<네이티브 앱 키>://oauth` 는 `SceneDelegate` 가 SDK 에 넘긴다(웹 `appUrlOpen` 으로 보내지 않는다).
-      키는 빌드 설정 `KAKAO_NATIVE_APP_KEY`(Debug·Release 두 곳, 안드로이드 `build.gradle` 과 같은 값 — 테스트가 대조) → Info.plist 가 URL 스킴을 만든다. 서버 쪽(`/auth/kakao/native`, `KAKAO_APP_ID`)은 그대로.
-      ⚠️ 카카오 콘솔에 **iOS 플랫폼(번들 ID `cc.artlink.app`)** 을 등록해야 실제 로그인이 된다.
+      키는 빌드 설정 `KAKAO_NATIVE_APP_KEY`(Debug·Release 두 곳 — 테스트가 둘이 같은지 대조) → Info.plist 가 URL 스킴을 만든다.
+      ⚠️ **iOS 키는 안드로이드 키와 다르다**(2026-12-23) — 카카오 콘솔 '플랫폼 키'가 플랫폼마다 네이티브 앱 키를 따로 주고, 번들 ID 는 iOS 키(`db2075d7…`)에만 등록돼 있다. 같은 카카오 앱이라 서버는 그대로다. 안드로이드 키(`bafdd1b8…`)로 맞추면 iOS 로그인이 죽는다. 서버 쪽(`/auth/kakao/native`, `KAKAO_APP_ID`)은 그대로.
+      카카오 콘솔 iOS 플랫폼(번들 ID `cc.artlink.app`) 등록 완료 — 2026-12-23 실제 iPhone 에서 카카오 로그인 끝까지 확인.
     - **유니버설 링크**: `App.entitlements` 의 `applinks:artlink.cc` + 서버 `/.well-known/apple-app-site-association`(`lib/assetLinks.ts appleAppSiteAssociationJson`, 환경 변수 **`APPLE_TEAM_ID`** — 없으면 404).
       경로(`APP_LINK_PATHS`)는 안드로이드 매니페스트와 **같은 목록**이어야 한다(백엔드 테스트가 대조) — 규칙 79 의 '/' 전체로 열지 말 것이 그대로 적용된다.
     - **비밀번호 자동 채우기(Face ID)**(2026-11-24 사용자 결정: Face ID 는 넣고 **애플 로그인은 넣지 않는다**) — 우리가 만든 생체 인증 코드는 없다. iOS 의 iCloud 키체인이
@@ -220,7 +221,7 @@ paths:
       ⚠️ `LocalAuthentication`(앱 잠금)을 넣게 되면 Info.plist 에 `NSFaceIDUsageDescription` 필수 — 없으면 앱이 죽는다.
     - 밝은 화면 고정(`UIUserInterfaceStyle=Light`) · 사진/카메라/마이크 사용 설명(파일 올리기 칸이 카메라를 열 때 없으면 앱이 죽는다) · `NSAllowsLocalNetworking`(개발 서버 http://localhost) · 수출 규정 `ITSAppUsesNonExemptEncryption=false`.
     - 시뮬레이터 실측(2026-11-12, iPhone 18 Pro Max · 로컬 개발 서버): 첫 화면 · 위아래 안전 영역 · 개발자 로그인 · [카카오로 로그인] → 플러그인 → 카카오 인증 시트 → 취소(조용히 멈춤) · 왼쪽 끝 밀기로 이전 화면.
-      **확인하지 못한 것**: 푸시 수신(Firebase iOS 설정 없음) · 유니버설 링크(팀 ID·서버 배포 필요) · 카카오 로그인 끝까지(콘솔 등록 필요) · 파일 공유 창 · 실기기.
+      **확인하지 못한 것**: 푸시 수신(Firebase iOS 설정 없음) · 유니버설 링크(팀 ID·서버 배포 필요) · 파일 공유 창 · 실기기.
     - 출시 전 할 일(사용자): Apple 개발자 계정 · Xcode 에서 팀 선택(서명) · Firebase iOS 앱 + APNs 키 · 카카오 콘솔 iOS 플랫폼 · Render `APPLE_TEAM_ID` · 개인정보처리방침의 앱 알림 문구에 iOS(APNs) 반영 여부 검토.
     - 회귀: frontend `native.test.ts`「iOS 앱」(6) · backend `asset-links.test.ts`(유니버설 링크 4) · `push.test.ts`(apns · ios 토큰 2).
     - 서명 팀(2026-12-23) — 애플 개발자 조직 계정 `Art Link Co., Ltd.`, 팀 ID `23R7MYQTQK`(비밀 아님) → `project.pbxproj` 의 `DEVELOPMENT_TEAM`(Debug·Release). Render `APPLE_TEAM_ID` 도 같은 값.
