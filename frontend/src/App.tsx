@@ -37,6 +37,7 @@ const GalleryDetailPage = lazyWithReload(() => import('@/pages/GalleryDetailPage
 const ExhibitionsPage = lazyWithReload(() => import('@/pages/ExhibitionsPage'));
 const ExhibitionDetailPage = lazyWithReload(() => import('@/pages/ExhibitionDetailPage'));
 const ApplyPage = lazyWithReload(() => import('@/pages/ApplyPage'));
+const LinksPage = lazyWithReload(() => import('@/pages/LinksPage'));
 const ShowsPage = lazyWithReload(() => import('@/pages/ShowsPage'));
 const ShowDetailPage = lazyWithReload(() => import('@/pages/ShowDetailPage'));
 const PortfolioPage = lazyWithReload(() => import('@/pages/PortfolioPage'));
@@ -182,6 +183,15 @@ export default function App() {
         <Route path="/terms" element={<TermsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
+      {/* 링크 모음 (2026-12-27, 규칙 102) — 인스타 프로필 링크. **Layout 밖** — 상단 메뉴·하단 탭바·소개 팝업 없이 링크만.
+          `/:handleSeg`(Layout 안)보다 정적 경로가 우선이라 '@' 없는 이 주소가 작가 주소로 잡히지 않는다. */}
+      <Route path="/links" element={
+        <ErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            <LinksPage />
+          </Suspense>
+        </ErrorBoundary>
+      } />
       {/* 커뮤니티 글쓰기 (2026-11-13) — **Layout 밖** 전용 화면. 상단바·하단 탭바·팝업이 없어야 휴대폰에서 자판 위 도구 막대와 글 쓸 자리가 남는다.
           ⚠️ Layout 안으로 되돌리지 말 것(하단 탭바 fixed z-40 이 도구 막대와 싸우고, 소개·홈페이지 팝업이 글 위에 뜬다). */}
       <Route path="/community/write" element={

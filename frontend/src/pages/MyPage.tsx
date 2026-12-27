@@ -56,6 +56,7 @@ import OversightSection from '@/components/admin/OversightSection';
 import KanbanSection from '@/components/admin/KanbanSection';
 import AdminStatsSection from '@/components/admin/AdminStatsSection';
 import AdManageSection from '@/components/admin/AdManageSection';
+import LinkPageSection from '@/components/admin/LinkPageSection';
 import HostBadge from '@/components/shared/HostBadge';
 import StoryReportsSection from '@/components/admin/StoryReportsSection';
 import ChatReportsSection from '@/components/admin/ChatReportsSection';
@@ -324,6 +325,7 @@ export default function MyPage() {
           {currentTab === 'hero-manage' && user.role === 'ADMIN' && <HeroManageSection />}
           {currentTab === 'gotm-manage' && user.role === 'ADMIN' && <GotmManageSection />}
           {currentTab === 'ad-manage' && user.role === 'ADMIN' && <AdManageSection />}
+          {currentTab === 'link-page' && user.role === 'ADMIN' && <LinkPageSection />}
           {/* 소식 신고(ArtStory, 2026-11-14) 가 위 — 저절로 내려간 소식을 확인해 달라는 알림이 여기로 온다 */}
           {currentTab === 'report-manage' && user.role === 'ADMIN' && <><ChatReportsSection /><StoryReportsSection /></>}
           {currentTab === 'user-manage' && user.role === 'ADMIN' && <UserManageSection />}
