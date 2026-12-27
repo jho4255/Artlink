@@ -26,6 +26,8 @@ import { parseSubmissionBody, readArtworkList, readCv, readNote } from '../lib/s
 import { isSubmissionComplete, notifySubmissionReceived, notifyExhibitionConfirmed, notifySettlementAllApproved } from '../lib/flowNotify';
 import { closeOutIfFull, closeOutPendingApplications, FINISH_AFTER_CLOSE, selectionStarted } from '../lib/applicationWindow';
 import { cleanGuestName, createGuestArtist, deleteGuestUsers, isGuestOf, maskGuestUser, participantsOf, participantUsersOf } from '../lib/guestArtists';
+import { contentChangedNow } from '../lib/contentDate';
+import { exhibitionChanged } from '../lib/searchNotify';
 
 const router = Router();
 
@@ -739,7 +741,7 @@ router.patch('/:id/lifecycle', authenticate, async (req, res, next) => {
       같은 트랜잭션에서 `updateMany(where: 아직 false)` 로 먼저 차지한 요청만 알린다 — 늦은 요청은 행 잠금을 기다렸다가
       0건을 받는다(규칙 46: 확인하고 바꾸지 말 것). 나머지 값은 예전처럼 한 번에 쓴다.
     */
-    const { updated, confirmedNow, rejectedCount } = await prisma.$transaction(async (tx) => {
+    const { updated, closedNow, confirmedNow, rejectedCount } = await prisma.$transaction(async (tx) => {
       const claim = async (field: 'recruitmentClosed' | 'confirmed') =>
         data[field] === true
         && (await tx.exhibition.updateMany({ where: { id: exhibitionId, [field]: false }, data: { [field]: true } })).count === 1;
@@ -756,11 +758,12 @@ router.patch('/:id/lifecycle', authenticate, async (req, res, next) => {
         : closedNow ? await closeOutIfFull(tx, { ...exhibition, recruitmentClosed: true }) : 0;
       const updated = await tx.exhibition.update({
         where: { id: exhibitionId },
-        data,
+        data: { ...data, ...contentChangedNow(closedNow) },   // 모집이 닫힌 것은 공고에 보인다. 전시 확정·종료는 운영 기록이라 아니다(규칙 101)
         select: { recruitmentClosed: true, confirmed: true, ended: true, exhibitStartDate: true },
       });
-      return { updated, confirmedNow, rejectedCount };
+      return { updated, closedNow, confirmedNow, rejectedCount };
     });
+    if (closedNow) exhibitionChanged(exhibitionId);
     // 넘어간 순간을 상대에게(2026-11-20, lib/flowNotify.ts) — 실패해도 전환은 끝난 것이다
     // 전시 확정 = 작가 출품 자료가 잠긴다. 시작일이 지나 이미 저절로 확정된 뒤의 수동 확정은 새 소식이 아니다
     if (confirmedNow && !curConfirmed) {

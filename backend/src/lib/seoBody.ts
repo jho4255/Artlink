@@ -253,11 +253,11 @@ export function storyBody(who: string, caption: string, image: string | null): s
 
 // ── 홈 · 목록 화면 ────────────────────────────────────────────────────
 
-const openCalls = async (take: number): Promise<string> => {
+/** 모집 중인 공고 **전부**(2026-12-27) — 홈·모집공고가 같다. 공고는 새 글이 먼저 들르게 할 화면이라 몇 개로 자르지 않는다 */
+const openCalls = async (): Promise<string> => {
   const rows = await prisma.exhibition.findMany({
     where: openCallWhere(),
     orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
-    take,
     select: { id: true, title: true, type: true, region: true, deadline: true, gallery: { select: { name: true, status: true } } },
   });
   return list(rows.map((e) => `${link(`/exhibitions/${e.id}`, e.title)} · ${esc(joinParts([
@@ -293,14 +293,14 @@ const LISTS: Record<string, () => Promise<string>> = {
   '/': async () => {
     const tab = await activeColumnTab();
     const [calls, columns, recent, shows] = await Promise.all([
-      openCalls(10), tab ? posts({ categoryId: tab.id, notice: false }, 3) : '', posts(tab ? { categoryId: { not: tab.id } } : {}, 5), currentShows(5),
+      openCalls(), tab ? posts({ categoryId: tab.id, notice: false }, 3) : '', posts(tab ? { categoryId: { not: tab.id } } : {}, 5), currentShows(5),
     ]);
     const nav = list([
       link('/exhibitions', '작가 공모 · 모집공고'), link('/galleries', '갤러리'), link('/shows', '전시'), link('/artists', '작가'), link('/community', '커뮤니티 · 칼럼'),
     ]);
     return nav + section('모집 중인 공모', calls) + section('칼럼', columns) + section('커뮤니티', recent) + section('전시', shows);
   },
-  '/exhibitions': () => openCalls(100),
+  '/exhibitions': () => openCalls(),
   '/shows': () => currentShows(100),
   '/community': () => posts({}, 20),
   '/galleries': async () => {

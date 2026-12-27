@@ -1,5 +1,5 @@
 /**
- * robots.txt / sitemap.xml — 검색엔진 색인 진입로 (2026-08)
+ * robots.txt / sitemap.xml / rss.xml / IndexNow 키 — 검색엔진 색인 진입로 (2026-08)
  *
  * 이전에는 두 경로가 SPA 와일드카드에 걸려 `index.html`을 200으로 반환했다.
  * (sitemap 자리에 HTML이 오면 Search Console 제출 시 파싱 에러)
@@ -19,6 +19,15 @@ import { Router } from 'express';
 import prisma from '../lib/prisma';
 import logger from '../lib/logger';
 import { baseUrl, publicExhibitionWhere, PAGE_PATHS } from '../lib/seoMeta';
+import { clearFeeds, readFeed, rememberFeed } from '../lib/seoFeedCache';
+import { INDEXNOW_KEY } from '../lib/indexNow';
+import { publicColumnWhere } from '../lib/searchNotify';
+import { guestDoc } from '../lib/postPreview';
+import { postDocText } from '../lib/postDoc';
+import { richTextPlain } from '../lib/richText';
+import { capacityText } from '../lib/capacity';
+import { regionLabel } from '../lib/regions';
+import { displayName, exhibitionTypeLabel, fmtKst } from '../lib/seoHtml';
 
 const router = Router();
 
@@ -33,15 +42,17 @@ const SITEMAP_TTL_MS = 10 * 60 * 1000;
 const SITEMAP_FALLBACK_TTL_MS = 60 * 1000;
 const MAX_URLS = 5000;
 
-let sitemapCache: { xml: string; exp: number } | null = null;
-
 /** 테스트 전용 — 케이스 간 캐시 격리 */
 export function clearSitemapCache(): void {
-  sitemapCache = null;
+  clearFeeds();
 }
+
+/** XML 에 넣을 수 없는 글자(제어 문자 · 짝 잃은 서로게이트)는 지운다 — 하나라도 있으면 문서 전체를 못 읽는다. 붙여 넣은 글에 섞여 온다 */
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 function xmlEscape(v: string): string {
   return v
+    .replace(XML_INVALID, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -54,11 +65,12 @@ interface SitemapEntry {
   lastmod?: Date | null;
 }
 
+/** ⚠️ 날짜만(`slice(0, 10)`) 적지 말 것 — UTC 날짜라 한국 시간 새벽~아침 9시 전에 고친 것이 전날로 나갔다 */
 function renderSitemap(entries: SitemapEntry[]): string {
   const urls = entries
     .slice(0, MAX_URLS)
     .map(({ loc, lastmod }) => {
-      const mod = lastmod ? `\n    <lastmod>${lastmod.toISOString().slice(0, 10)}</lastmod>` : '';
+      const mod = lastmod ? `\n    <lastmod>${lastmod.toISOString()}</lastmod>` : '';
       return `  <url>\n    <loc>${xmlEscape(loc)}</loc>${mod}\n  </url>`;
     })
     .join('\n');
@@ -79,10 +91,10 @@ router.get('/robots.txt', (_req, res) => {
 });
 
 router.get('/sitemap.xml', async (_req, res) => {
-  const now = Date.now();
-  if (sitemapCache && sitemapCache.exp > now) {
+  const cached = readFeed('sitemap');
+  if (cached) {
     res.set('Cache-Control', 'public, max-age=600');
-    res.type('application/xml').send(sitemapCache.xml);
+    res.type('application/xml').send(cached);
     return;
   }
 
@@ -92,9 +104,10 @@ router.get('/sitemap.xml', async (_req, res) => {
 
   try {
     const approved = { status: 'APPROVED' as const };
-    // ⚠️ 갤러리·공모·전시·글은 `lastmod` 를 싣지 않는다(2026-12-10) — 상세를 열 때마다 조회수를 올리고, Prisma 의 `@updatedAt` 이
-    //    그때마다 바뀐다(실서버: 갤러리 13곳 전부 '12월 수정'). 틀린 수정일을 계속 주면 구글이 이 사이트의 lastmod 를 통째로 무시한다.
-    //    작품을 고쳐야 바뀌는 포트폴리오만 싣는다. 순서는 최근 것부터(id) — 상한 5,000 에 걸려도 새 것이 남게.
+    // ⚠️ `lastmod` 에 `updatedAt` 을 쓰지 말 것 — 상세를 열 때마다 조회수를 올리고 Prisma 의 `@updatedAt` 이 그때마다 바뀐다(실서버: 갤러리 13곳
+    //    전부 '12월 수정'). 틀린 수정일을 계속 주면 검색엔진이 이 사이트의 lastmod 를 통째로 무시한다. 공모·글은 내용이 바뀐 날(`contentUpdatedAt`,
+    //    2026-12-27 규칙 101)을 싣고, 그 칸이 없는 갤러리·전시는 싣지 않는다. 포트폴리오는 조회로 바뀌지 않아 `updatedAt` 그대로다(테스트가 본다).
+    //    순서는 최근 것부터(id) — 상한 5,000 에 걸려도 새 것이 남게.
     const [galleries, exhibitions, shows, portfolios, posts] = await Promise.all([
       prisma.gallery.findMany({
         where: approved,
@@ -105,7 +118,7 @@ router.get('/sitemap.xml', async (_req, res) => {
       // 갤러리 없이 연 아트링크 주최 공모도 싣는다(2026-12-10 — 그 전엔 `gallery: approved` 가 빼서 실서버 공모 48개 중 31개가 빠졌다)
       prisma.exhibition.findMany({
         where: publicExhibitionWhere,
-        select: { id: true },
+        select: { id: true, contentUpdatedAt: true },
         orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
@@ -126,7 +139,7 @@ router.get('/sitemap.xml', async (_req, res) => {
       // 숨긴 탭의 글은 싣지 않는다.
       prisma.post.findMany({
         where: { anonymous: false, category: { active: true } },
-        select: { id: true },
+        select: { id: true, contentUpdatedAt: true },
         orderBy: { id: 'desc' },
         take: MAX_URLS,
       }),
@@ -134,19 +147,132 @@ router.get('/sitemap.xml', async (_req, res) => {
 
     // 주소는 그 페이지의 대표 주소(canonical — seoMeta 가 적는 것)와 같게: 핸들이 있으면 `/@핸들`
     for (const g of galleries) entries.push({ loc: `${base}${g.handle ? `/@${g.handle}` : `/galleries/${g.id}`}` });
-    for (const e of exhibitions) entries.push({ loc: `${base}/exhibitions/${e.id}` });
+    for (const e of exhibitions) entries.push({ loc: `${base}/exhibitions/${e.id}`, lastmod: e.contentUpdatedAt });
     for (const s of shows) entries.push({ loc: `${base}/shows/${s.id}` });
     for (const p of portfolios) entries.push({ loc: `${base}${p.user.handle ? `/@${p.user.handle}` : `/portfolio/${p.userId}`}`, lastmod: p.updatedAt });
-    for (const p of posts) entries.push({ loc: `${base}/community/${p.id}` });
+    for (const p of posts) entries.push({ loc: `${base}/community/${p.id}`, lastmod: p.contentUpdatedAt });
   } catch (err) {
     degraded = true;
     logger.warn('SEO', `sitemap DB 조회 실패 — 정적 경로만 반환: ${(err as Error).message}`);
   }
 
   const xml = renderSitemap(entries);
-  sitemapCache = { xml, exp: now + (degraded ? SITEMAP_FALLBACK_TTL_MS : SITEMAP_TTL_MS) };
+  rememberFeed('sitemap', xml, degraded ? SITEMAP_FALLBACK_TTL_MS : SITEMAP_TTL_MS);
   res.set('Cache-Control', 'public, max-age=600');
   res.type('application/xml').send(xml);
 });
+
+// ── IndexNow 키 (규칙 101) — 네이버가 '이 사이트 주인이 보낸 알림인가'를 대조한다 ──
+router.get(`/${INDEXNOW_KEY}.txt`, (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain').send(INDEXNOW_KEY);
+});
+
+/**
+ * /rss.xml — 최신 공고·칼럼 (2026-12-27, 규칙 101 — 네이버 서치어드바이저 제출용)
+ *
+ * - 공고 = 공개된 것(마감분 포함) · 칼럼 = 칼럼 탭의 실명 글. 다른 탭의 글은 싣지 않는다(사이트맵에는 있다).
+ * - 네이버는 본문 전체를 실으라고 한다. ⚠️⚠️ 그래도 **비회원이 보는 만큼만** — '회원만 읽기'가 켜진 칼럼은 `guestDoc` 이 자른 앞부분(규칙 95·99).
+ * - 만들지 못하면 503 이고 기억하지 않는다 — 빈 RSS 를 주면 '글이 없는 사이트'로 읽힌다.
+ */
+const RSS_ITEMS = 50;
+/** 네이버 한도는 파일 하나에 10MB — 한글 2만 자 × 50개 = 3MB */
+const RSS_TEXT_MAX = 20_000;
+
+router.get('/rss.xml', async (_req, res) => {
+  try {
+    let xml = readFeed('rss');
+    if (!xml) {
+      xml = await buildRss();
+      rememberFeed('rss', xml, SITEMAP_TTL_MS);
+    }
+    res.set('Cache-Control', 'public, max-age=600');
+    res.type('application/rss+xml').send(xml);
+  } catch (err) {
+    logger.warn('SEO', `rss 만들기 실패: ${(err as Error).message}`);
+    res.status(503).set('Cache-Control', 'no-store').type('text/plain').send('');
+  }
+});
+
+interface RssItem { path: string; category: string; title: string; text: string; author: string | null; at: Date }
+
+const dates = (a: Date | null, b: Date | null): string => [fmtKst(a), fmtKst(b)].filter(Boolean).join(' ~ ');
+
+async function buildRss(): Promise<string> {
+  const columnWhere = await publicColumnWhere();
+  const [calls, columns] = await Promise.all([
+    prisma.exhibition.findMany({
+      where: publicExhibitionWhere,
+      orderBy: { id: 'desc' },
+      take: RSS_ITEMS,
+      select: {
+        id: true, title: true, description: true, type: true, region: true, capacity: true, capacityMask: true, recruitOnly: true,
+        deadlineStart: true, deadline: true, exhibitStartDate: true, exhibitDate: true, createdAt: true, reviewedAt: true,
+        gallery: { select: { name: true } },
+      },
+    }),
+    columnWhere
+      ? prisma.post.findMany({
+        where: columnWhere,
+        orderBy: { createdAt: 'desc' },
+        take: RSS_ITEMS,
+        select: {
+          id: true, title: true, body: true, doc: true, images: true, categoryId: true, createdAt: true,
+          author: { select: { name: true, nickname: true, deletedAt: true } },
+        },
+      })
+      : [],
+  ]);
+
+  const items: RssItem[] = [
+    ...calls.map((e): RssItem => ({
+      path: `/exhibitions/${e.id}`,
+      category: '모집공고',
+      title: e.title,
+      author: e.gallery?.name ?? null,
+      at: e.reviewedAt ?? e.createdAt,   // 갤러리 공고는 승인된 때부터 보인다. 아트링크 주최는 올리자마자(reviewedAt 없음)
+      text: [
+        `접수 ${dates(e.deadlineStart, e.deadline)}`,
+        !e.recruitOnly && e.exhibitDate ? `전시 ${dates(e.exhibitStartDate, e.exhibitDate)}` : '',
+        `유형 ${exhibitionTypeLabel(e.type)} · 모집 인원 ${capacityText(e.capacity, e.capacityMask)} · 지역 ${regionLabel(e.region)}`,
+        richTextPlain(e.description),
+      ].filter(Boolean).join('\n'),
+    })),
+    ...await Promise.all(columns.map(async (p): Promise<RssItem> => ({
+      path: `/community/${p.id}`,
+      category: '칼럼',
+      title: p.title,
+      author: p.author.deletedAt ? null : displayName(p.author),
+      at: p.createdAt,
+      text: postDocText((await guestDoc(p)).doc),   // ⚠️ p.body 를 바로 싣지 말 것 — 회원만 읽는 글이 통째로 나간다
+    }))),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, RSS_ITEMS);
+
+  const base = baseUrl();
+  const body = items.map((i) => [
+    '    <item>',
+    `      <title>${xmlEscape(i.title)}</title>`,
+    `      <link>${xmlEscape(base + i.path)}</link>`,
+    `      <description>${xmlEscape(i.text.slice(0, RSS_TEXT_MAX))}</description>`,
+    `      <category>${i.category}</category>`,
+    ...(i.author ? [`      <dc:creator>${xmlEscape(i.author)}</dc:creator>`] : []),
+    `      <pubDate>${i.at.toUTCString()}</pubDate>`,
+    `      <guid isPermaLink="true">${xmlEscape(base + i.path)}</guid>`,
+    '    </item>',
+  ].join('\n')).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>ArtLink 아트링크</title>
+    <link>${base}/</link>
+    <description>작가 공모 모집공고와 미술 칼럼</description>
+    <language>ko</language>
+    <atom:link href="${base}/rss.xml" rel="self" type="application/rss+xml" />
+${body}
+  </channel>
+</rss>
+`;
+}
 
 export default router;

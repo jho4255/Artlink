@@ -329,6 +329,9 @@ model Post {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
+  /// 방문자에게 보이는 내용이 바뀐 때(2026-12-27, 규칙 101) — 조회·좋아요·댓글·고정·시리즈로는 안 바뀐다. `lib/contentDate.ts postStamp` 로만 바꿀 것
+  contentUpdatedAt DateTime @default(now())
+
   comments  PostComment[]
   likes     PostLike[]
   draft     PostDraft?
@@ -590,6 +593,9 @@ model Exhibition {
   attachments           Json?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  /// 방문자에게 보이는 내용이 바뀐 때(2026-12-27, 규칙 101) — 사이트맵 lastmod · 네이버 자동 알림의 기준. `updatedAt` 은 조회수만 올라도 바뀐다.
+  /// ⚠️ 직접 적지 말고 `lib/contentDate.ts exhibitionStamp` 로만 바꿀 것
+  contentUpdatedAt      DateTime  @default(now())
 
   // 주관 갤러리. **아트링크(Admin) 주최 공모는 갤러리를 아예 안 낄 수 있어 nullable 이다**(2026-09-10).
   // ⚠️ 갤러리 주최 공모(hostType='GALLERY')에는 **항상 값이 있다** — 라우트가 그렇게 강제한다.

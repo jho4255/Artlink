@@ -2,7 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <!-- 파비콘 — 앱 아이콘(mobile/assets/icon-only.png)을 줄인 것. 검색 결과에도 뜬다: ⚠️ 주소(파일 이름)를 바꾸지 말 것(네이버·구글이 주소로 기억한다) -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- ↓↓↓ 서버가 상세 페이지 요청 시 이 사이를 교체한다 (backend/src/lib/seoMeta.ts). 마커를 지우지 말 것 ↓↓↓ -->
     <!-- 사이의 기본값 = 홈(seoMeta.ts PAGE_META['/'] 와 같은 글 — 한글 '아트링크'를 빼지 말 것, 규칙 97). canonical 은 넣지 말 것(주입하지 않는 모든 화면이 홈을 가리키게 된다) -->

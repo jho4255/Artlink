@@ -43,6 +43,8 @@ import {
   operatorUserIds,
   exhibitionNotifyTargets,
 } from '../lib/exhibitionAccess';
+import { contentChangedNow, exhibitionStamp, type ContentStamp } from '../lib/contentDate';
+import { exhibitionChanged } from '../lib/searchNotify';
 
 // 커스텀 필드 스키마 (공모 등록 시 질문 항목)
 const customFieldSchema = z.object({
@@ -134,6 +136,16 @@ const withStageRules = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
   });
 
 const router = Router();
+
+/** '내용이 바뀐 날'이 바뀐 수정이면 검색엔진에 알린다(규칙 101) — 같은 값으로 다시 저장한 것은 알리지 않는다 */
+function announceIfChanged(exhibitionId: number, stamp: ContentStamp): void {
+  if (stamp.contentUpdatedAt) exhibitionChanged(exhibitionId);
+}
+/** 홍보 사진을 넣거나 뺐다 — 공고 상세에 보이는 사진이다 */
+async function markPhotosChanged(exhibitionId: number): Promise<void> {
+  await prisma.exhibition.update({ where: { id: exhibitionId }, data: contentChangedNow() });
+  exhibitionChanged(exhibitionId);
+}
 
 /**
  * 자료제출 마감일이 지원마감과 전시시작 **사이**에 있는지 검사한다.
@@ -819,6 +831,7 @@ router.post('/hosted', authenticate, authorize('ADMIN'), validate(withStageRules
       },
     });
 
+    exhibitionChanged(exhibition.id);   // 아트링크 주최는 올리는 순간 공개다 — 검색엔진에 알린다(규칙 101)
     await notifyManagerAssigned(exhibition.id, exhibition.title, galleries.map((g) => g.ownerId));
     res.status(201).json({ ...exhibition, managerGalleries: galleries.map((g) => ({ id: g.id, name: g.name })) });
   } catch (error) { next(error); }
@@ -843,6 +856,9 @@ router.patch('/:id/managers', authenticate, authorize('ADMIN'), async (req, res,
 
     const galleries = await verifyManagerGalleries(parsed.data);
     const before = new Set(exhibition.managers.map((m) => m.galleryId));
+    // 공고 상세에 운영 갤러리 이름이 보인다 — 실제로 바뀌었을 때만 '내용이 바뀐 날'(규칙 101)
+    const stamp = contentChangedNow(before.size !== galleries.length || galleries.some((g) => !before.has(g.id))
+      || exhibition.galleryId !== (galleries[0]?.id ?? null));
 
     await prisma.$transaction([
       prisma.exhibitionManager.deleteMany({ where: { exhibitionId } }),
@@ -851,8 +867,9 @@ router.patch('/:id/managers', authenticate, authorize('ADMIN'), async (req, res,
       }),
       // 주관 갤러리도 함께 옮긴다 — 목록 카드/지원 통계가 이 값을 쓴다.
       // ⚠️ 비우면 null 이다. 옛 갤러리를 그대로 두면 화면에서 뗀 갤러리 이름이 카드에 계속 남는다.
-      prisma.exhibition.update({ where: { id: exhibitionId }, data: { galleryId: galleries[0]?.id ?? null } }),
+      prisma.exhibition.update({ where: { id: exhibitionId }, data: { galleryId: galleries[0]?.id ?? null, ...stamp } }),
     ]);
+    announceIfChanged(exhibitionId, stamp);
 
     // 새로 추가된 갤러리에만 알림 (기존 갤러리에 중복 발송하지 않는다)
     await notifyManagerAssigned(
@@ -1278,11 +1295,13 @@ router.patch('/:id/submission-deadline', authenticate, async (req, res, next) =>
     // 선정 마감일이 있는 공고는 그 뒤여야 한다 — 뽑히기도 전에 자료를 내라고 할 수 없다
     if (exhibition.selectionDeadline) assertSelectionOrder(exhibition.selectionDeadline, exhibition.deadline, next);
 
+    const stamp = exhibitionStamp(exhibition, { submissionDeadline: next });
     const updated = await prisma.exhibition.update({
       where: { id },
-      data: { submissionDeadline: next },
+      data: { submissionDeadline: next, ...stamp },
       select: { id: true, submissionDeadline: true },
     });
+    announceIfChanged(id, stamp);
     res.json(updated);
   } catch (error) { next(error); }
 });
@@ -1461,10 +1480,12 @@ router.patch('/:id/description', authenticate, validate(descriptionSchema), asyn
     const exhibition = await assertCanManageExhibition(parseInt(req.params.id as string), req.user!);
     const description = richField(req.body.description, { label: '공모 소개', maxText: DESCRIPTION_MAX_TEXT, required: true, emptyMessage: '소개를 입력해주세요.' });
 
+    const stamp = exhibitionStamp(exhibition, { description });
     const updated = await prisma.exhibition.update({
       where: { id: exhibition.id },
-      data: { description: description! }
+      data: { description: description!, ...stamp }
     });
+    announceIfChanged(exhibition.id, stamp);
     res.json(updated);
   } catch (error) { next(error); }
 });
@@ -1483,7 +1504,9 @@ router.patch('/:id/title', authenticate, authorize('ADMIN'), validate(titleSchem
       throw new AppError('갤러리가 올린 공모의 제목은 그 갤러리의 수정 요청으로 바꿔요.', 403);
     }
     const title = req.body.title as string;
-    const updated = await prisma.exhibition.update({ where: { id: exhibition.id }, data: { title }, select: { id: true, title: true } });
+    const stamp = exhibitionStamp(exhibition, { title });
+    const updated = await prisma.exhibition.update({ where: { id: exhibition.id }, data: { title, ...stamp }, select: { id: true, title: true } });
+    announceIfChanged(exhibition.id, stamp);
     await syncExhibitionChatTitle(exhibition.id, title);
     res.json(updated);
   } catch (error) { next(error); }
@@ -1499,10 +1522,10 @@ router.patch('/:id/attachments', authenticate, validate(attachmentsSchema), asyn
   try {
     const exhibition = await assertCanManageExhibition(parseInt(req.params.id as string), req.user!);
     const attachments = parseAttachments(req.body.attachments);
-    await prisma.exhibition.update({
-      where: { id: exhibition.id },
-      data: { attachments: attachments.length ? (attachments as unknown as Prisma.InputJsonValue) : Prisma.DbNull },
-    });
+    const next = attachments.length ? (attachments as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+    const stamp = exhibitionStamp(exhibition, { attachments: next });
+    await prisma.exhibition.update({ where: { id: exhibition.id }, data: { attachments: next, ...stamp } });
+    announceIfChanged(exhibition.id, stamp);
     res.json({ attachments });
   } catch (error) { next(error); }
 });
@@ -1527,6 +1550,7 @@ router.patch('/:id/capacity', authenticate, authorize('GALLERY', 'ADMIN'), valid
     }
     if (exhibition.ended || exhibition.settledAt) throw new AppError('전시가 끝난 공모는 모집 인원을 바꿀 수 없어요.', 400);
     const next = resolveCapacity(req.body.capacity, req.body.capacityMask);
+    const stamp = exhibitionStamp(exhibition, next);
     const updated = await withSeatLock(prisma, exhibitionId, async (tx) => {
       const selected = await countSelected(tx, exhibitionId);
       if (next.capacity < selected) {
@@ -1534,11 +1558,12 @@ router.patch('/:id/capacity', authenticate, authorize('GALLERY', 'ADMIN'), valid
           ? `이미 ${selected}명을 수락해서 '${next.capacityMask === 'ONE' ? '0명' : '00명'}'(최대 ${next.capacity}명)으로 바꿀 수 없어요.`
           : `이미 ${selected}명을 수락해서 그보다 적게 줄일 수 없어요.`, 400);
       }
-      const row = await tx.exhibition.update({ where: { id: exhibitionId }, data: next, select: { id: true, capacity: true, capacityMask: true } });
+      const row = await tx.exhibition.update({ where: { id: exhibitionId }, data: { ...next, ...stamp }, select: { id: true, capacity: true, capacityMask: true } });
       // 선정 기간에 수락한 수만큼으로 줄이면 정원이 다 찬다 — 선정이 끝난다(closeOutIfFull, 화면이 저장 전에 확인창으로 말한다)
       const closedOut = await closeOutIfFull(tx, { ...exhibition, capacity: next.capacity });
       return { ...row, closedOut };
     });
+    announceIfChanged(exhibitionId, stamp);
     res.json(updated);
   } catch (error) { next(error); }
 });
@@ -1561,11 +1586,13 @@ router.patch('/:id/selection-deadline', authenticate, authorize('GALLERY', 'ADMI
     const next = parseSelectionDeadline(req.body?.selectionDeadline);
     if (isDeadlinePassedKst(next)) throw new AppError('선정 마감일은 오늘 이후로 정해 주세요.', 400);
     assertSelectionOrder(next, exhibition.deadline, exhibition.submissionDeadline);
+    const stamp = exhibitionStamp(exhibition, { selectionDeadline: next });
     const updated = await prisma.exhibition.update({
       where: { id: exhibition.id },
-      data: { selectionDeadline: next },
+      data: { selectionDeadline: next, ...stamp },
       select: { id: true, selectionDeadline: true },
     });
+    announceIfChanged(exhibition.id, stamp);
     res.json(updated);
   } catch (error) { next(error); }
 });
@@ -1582,11 +1609,13 @@ router.patch('/:id/region', authenticate, authorize('GALLERY', 'ADMIN'), validat
     if (exhibition.hostType === 'ADMIN' && req.user!.role !== 'ADMIN') {
       throw new AppError('아트링크 주최 공모의 지역은 아트링크가 정해요. 바꿔야 하면 1:1 문의로 알려 주세요.', 403);
     }
+    const stamp = exhibitionStamp(exhibition, { region: req.body.region });
     const updated = await prisma.exhibition.update({
       where: { id: exhibition.id },
-      data: { region: req.body.region },
+      data: { region: req.body.region, ...stamp },
       select: { id: true, region: true },
     });
+    announceIfChanged(exhibition.id, stamp);
     res.json(updated);
   } catch (error) { next(error); }
 });
@@ -1876,6 +1905,7 @@ router.post('/:id/promo-photos', authenticate, authorize('GALLERY', 'ADMIN'), as
     const photo = await prisma.promoPhoto.create({
       data: { url: safeUrl, caption, exhibitionId: exhibition.id }
     });
+    await markPhotosChanged(exhibition.id);
     res.status(201).json(photo);
   } catch (error) { next(error); }
 });
@@ -1889,6 +1919,7 @@ router.delete('/:id/promo-photos/:photoId', authenticate, authorize('GALLERY', '
     const photo = await prisma.promoPhoto.findFirst({ where: { id: photoId, exhibitionId } });
     if (!photo) throw new AppError('사진을 찾을 수 없습니다.', 404);
     await prisma.promoPhoto.delete({ where: { id: photoId } });
+    await markPhotosChanged(exhibitionId);
     void deleteUploadedFile(photo.url); // orphan 방지
     res.json({ message: '삭제되었습니다.' });
   } catch (error) { next(error); }
@@ -1910,16 +1941,17 @@ async function assertExhibitionOwner(exhibitionId: number, user: { id: number; r
   return exhibition;
 }
 
-// 첫 사진(order 최소)을 대표 imageUrl로 동기화 (목록 썸네일 호환)
-async function syncExhibitionImageUrl(exhibitionId: number) {
+// 첫 사진(order 최소)을 대표 imageUrl로 동기화 (목록 썸네일 호환). 사진이 실제로 바뀌었으면(`changed`) '내용이 바뀐 날'도 적는다(규칙 101)
+async function syncExhibitionImageUrl(exhibitionId: number, changed = true) {
   const first = await prisma.exhibitionImage.findFirst({
     where: { exhibitionId },
     orderBy: { order: 'asc' },
   });
   await prisma.exhibition.update({
     where: { id: exhibitionId },
-    data: { imageUrl: first ? first.url : null },
+    data: { imageUrl: first ? first.url : null, ...contentChangedNow(changed) },
   });
+  if (changed) exhibitionChanged(exhibitionId);
 }
 
 // 사진 추가
@@ -1976,7 +2008,7 @@ router.patch('/:id/images/reorder', authenticate, async (req, res, next) => {
     if (!Array.isArray(orderedIds) || orderedIds.some((x) => !Number.isInteger(x))) {
       throw new AppError('orderedIds 배열이 필요합니다.', 400);
     }
-    const existing = await prisma.exhibitionImage.findMany({ where: { exhibitionId }, select: { id: true } });
+    const existing = await prisma.exhibitionImage.findMany({ where: { exhibitionId }, select: { id: true }, orderBy: { order: 'asc' } });
     const existingIds = new Set(existing.map((e) => e.id));
     // orderedIds가 현재 이미지 집합과 정확히 일치해야 함
     if (orderedIds.length !== existing.length || orderedIds.some((id) => !existingIds.has(id))) {
@@ -1984,7 +2016,7 @@ router.patch('/:id/images/reorder', authenticate, async (req, res, next) => {
     }
     await Promise.all(orderedIds.map((id: number, i: number) =>
       prisma.exhibitionImage.update({ where: { id }, data: { order: i } })));
-    await syncExhibitionImageUrl(exhibitionId);
+    await syncExhibitionImageUrl(exhibitionId, existing.some((e, i) => e.id !== orderedIds[i]));
     const images = await prisma.exhibitionImage.findMany({ where: { exhibitionId }, orderBy: { order: 'asc' } });
     res.json(images);
   } catch (error) { next(error); }

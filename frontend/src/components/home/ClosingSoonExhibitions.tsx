@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { MapPin } from 'lucide-react';
 import api from '@/lib/axios';
 import Thumb from '@/components/shared/Thumb';
@@ -10,11 +10,12 @@ import type { Exhibition } from '@/types';
  * 마감임박 공모 — PC 홈 아래 칸(인기글 옆). 휴대폰·앱 홈에는 없다(2026-12-10 사용자 결정 — 그 탭 자리에 칼럼, 규칙 96).
  * `/exhibitions?scope=open` 은 이미 마감일 오름차순(=임박순)이라 앞에서부터 자른다.
  * 이미 지난 것(dday<0)·수동마감은 scope=open 에서 서버가 걸러준다.
+ * ⚠️ 카드는 진짜 링크(`<a href>`)여야 한다(2026-12-27, 규칙 101) — 누를 때 옮기는 `<article onClick>` 이면 검색 로봇이 공고 주소를 못 찾고 새 탭으로도 못 연다.
+ *    카드 안에 단추를 넣게 되면 링크 안이 아니라 옆에 둘 것(링크 속 단추는 둘 다 눌린다).
  */
 const ddayLabel = (d: number) => (d === 0 ? 'D-day' : d > 0 ? `D-${d}` : '마감');
 
 export default function ClosingSoonExhibitions() {
-  const navigate = useNavigate();
   const { data = [] } = useQuery<Exhibition[]>({
     queryKey: ['exhibitions', 'home-closing'],
     queryFn: () => api.get('/exhibitions?scope=open').then((r) => r.data),
@@ -34,7 +35,7 @@ export default function ClosingSoonExhibitions() {
           const d = getDday(ex.deadline);
           const urgent = d <= 3;
           return (
-            <article key={ex.id} onClick={() => navigate(`/exhibitions/${ex.id}`)} className="group flex cursor-pointer gap-3">
+            <Link key={ex.id} to={`/exhibitions/${ex.id}`} className="group flex gap-3">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded bg-gray-100">
                 <Thumb src={ex.imageUrl || ex.gallery?.mainImage || ''} alt={ex.title}
                   className="h-full w-full object-cover group-hover:opacity-80 transition-opacity" loading="lazy" />
@@ -49,7 +50,7 @@ export default function ClosingSoonExhibitions() {
                   <span className="truncate">{ex.gallery?.name || regionLabels[ex.region] || ''}</span>
                 </p>
               </div>
-            </article>
+            </Link>
           );
         })}
       </div>

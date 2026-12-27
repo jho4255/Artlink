@@ -419,6 +419,13 @@ export function clearSeoCache(): void {
   clearListBodies();
 }
 
+/** 그 화면이 바뀌었거나 사라졌다 — 60초를 기다리지 않고 다음 요청이 새로 읽게(`lib/searchNotify.ts`) */
+export function forgetSeo(kind: 'exhibition' | 'post', id: number): void {
+  const key = `${kind}:${id}:`;
+  cacheChars -= sizeOf(cache.get(key)?.value ?? null);
+  cache.delete(key);
+}
+
 /** 본문까지 들고 있게 되면서(2026-12-19) 개수만으로는 메모리를 못 막는다 — 글자 수 합도 본다(약 16MB) */
 const CACHE_MAX_CHARS = 8_000_000;
 let cacheChars = 0;
@@ -478,6 +485,19 @@ export function createTemplateLoader(filePath: string): () => string | null {
 /** rate limit 초과 표시 — 차단이 아니라 '주입만 생략'하기 위한 플래그 */
 export const SEO_RATE_LIMITED = Symbol.for('artlink.seoRateLimited');
 
+/** 없으면 404 로 답하는 화면(2026-12-27, 규칙 101) — 지운 공고·칼럼이 200 이면 검색엔진이 없는 글을 계속 결과에 둔다 */
+const GONE_KINDS: readonly SeoKind[] = ['exhibition', 'post'];
+
+/**
+ * **우리 앱**인가. 안드로이드 앱 껍데기는 우리 서버가 4xx 를 주면 화면을 '아트링크에 연결하지 못했어요'로 바꾼다(ArtLinkShellPlugin
+ * `onReceivedHttpError`, 규칙 79) — 갤러리가 심사 중인 자기 공고를 알림으로 열어도 막힌다. 이미 깔린 앱은 고칠 수 없어 앱에는 예전처럼 200 을 준다.
+ * 화면 내용은 같고 상태 숫자만 다르다.
+ *  - UA 의 `ArtLinkApp/` — 앱이 직접 여는 화면(안드로이드·iOS)
+ *  - `X-Requested-With: cc.artlink.app` — 안드로이드 WebView 가 붙이는 앱 이름. 서비스워커를 거친 화면 이동에는 UA 의 앱 이름이 빠지고 이것만 남는다(2026-12-27 에뮬레이터 실측)
+ * ⚠️ UA 의 `; wv)`(안드로이드 WebView)로 넓히지 말 것 — 카카오톡·네이버 앱처럼 **남의 앱** 안에서 연 화면까지 전부 200 이 된다.
+ */
+const isOurApp = (req: Request): boolean => /ArtLinkApp\//.test(req.get('user-agent') ?? '') || req.get('x-requested-with') === 'cc.artlink.app';
+
 /**
  * 상세 페이지 핸들러. 조건 미달이면 next()로 흘려보내 기존 SPA 와일드카드가 처리한다.
  * → 최악의 경우가 "현재 동작(기본 meta)"이 되도록 설계.
@@ -511,7 +531,14 @@ export function createSeoHandler(kind: SeoKind, loadTemplate: () => string | nul
 
       const work = kind === 'portfolio' ? parseSeoWork(req.query.work) : null;
       const fields = await getSeoFields(kind, id, work);
-      if (!fields) return next();
+      if (!fields) {
+        if (!GONE_KINDS.includes(kind) || isOurApp(req)) return next();
+        // 없는 글·지운 글·심사 중인 공고를 가리지 않는다(규칙 23) — 상태만 404 고 화면은 그대로 떠서 '찾을 수 없습니다'(주인이면 자기 공고)를 그린다.
+        // DB 를 못 읽은 것은 여기로 오지 않는다(던져서 아래 catch → 200) — 잠깐의 장애로 멀쩡한 글이 검색에서 빠지지 않게.
+        res.status(404).set('Cache-Control', 'no-store');
+        res.type('html').send(template);
+        return;
+      }
 
       const html = injectMeta(template, buildMetaTags(fields));
       if (!html) return next();

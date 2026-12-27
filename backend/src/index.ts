@@ -12,6 +12,7 @@ dotenv.config();
 
 import { errorHandler } from './middleware/errorHandler';
 import logger from './lib/logger';
+import { flushIndexNow } from './lib/indexNow';
 import { staticCacheControl } from './lib/staticCache';
 import { assetLinksJson, appleAppSiteAssociationJson } from './lib/assetLinks';
 import authRoutes from './routes/auth';
@@ -316,6 +317,7 @@ if (process.env.NODE_ENV !== 'test') {
   const shutdown = (signal: string) => {
     logger.info('Server', `${signal} 수신 — graceful shutdown 시작`);
     server.close(async () => {
+      await flushIndexNow();   // 모아 두고 아직 못 보낸 검색 알림(규칙 101) — 배포 직전에 올린 공고가 빠지지 않게
       try {
         const { prisma } = await import('./lib/prisma');
         await prisma.$disconnect();

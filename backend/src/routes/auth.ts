@@ -16,6 +16,7 @@ import {
 import { devOutbox } from '../lib/mailer';
 import { clearAllLoginFailures, clearLoginFailures, reserveLoginAttempt } from '../lib/loginThrottle';
 import { clientIp } from '../lib/clientIp';
+import { exhibitionsRemoved, publicExhibitionIds } from '../lib/searchNotify';
 
 const router = Router();
 import { JWT_SECRET } from '../lib/jwt';
@@ -714,6 +715,7 @@ router.delete('/me', authenticate, validate(withdrawSchema), async (req, res, ne
       throw new AppError('진행 중인 공고·지원자에 대한 책임 동의가 필요합니다.', 400);
     }
     const galleryIds = ownedGalleries.map((g) => g.id);
+    const wasPublic = await publicExhibitionIds({ galleryId: { in: galleryIds } });
 
     await prisma.$transaction(async (tx) => {
       // 1) 소유 갤러리/공모 숨김 (status APPROVED 필터 기반 공개 목록에서 자동 제외)
@@ -755,6 +757,8 @@ router.delete('/me', authenticate, validate(withdrawSchema), async (req, res, ne
         },
       });
     });
+
+    exhibitionsRemoved(wasPublic);   // 공고가 내려갔다 — 검색엔진에 알린다(규칙 101)
 
     res.json({ success: true });
   } catch (error) { next(error); }

@@ -1266,8 +1266,15 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
   실서버 상세가 구글에겐 전부 '공모를 찾을 수 없습니다'·'글을 찾을 수 없습니다'(soft 404)였다. 대신 모든 `/api` 응답에 `X-Robots-Tag: noindex`(`index.ts`, `Cache-Control: no-store` 와 같은 미들웨어).
 - sitemap 대상: 정적 주소(`seoMeta.ts PAGE_PATHS` — `/`·`/exhibitions`·`/galleries`·`/shows`·`/artists`·`/community` + `/terms`·`/privacy`) +
   승인 갤러리 · 공개 공모(`publicExhibitionWhere` — **갤러리 없이 연 아트링크 주최 공모 포함**) · 승인 전시 · `user.deletedAt:null`이고 이미지 1장 이상인 포트폴리오 ·
-  커뮤니티 글(익명·숨긴 탭 제외). 주소는 대표 주소(핸들이 있으면 `/@핸들`). `lastmod` 는 **포트폴리오만** — 갤러리·공모·전시·글은 조회수 증가가 `@updatedAt` 을 바꿔 수정일이 틀린다.
+  커뮤니티 글(익명·숨긴 탭 제외). 주소는 대표 주소(핸들이 있으면 `/@핸들`). `lastmod` 는 공모·글 = `contentUpdatedAt`(내용이 바뀐 날, (a-2)) · 포트폴리오 = `updatedAt` · 갤러리·전시는 없음(조회수 증가가 `@updatedAt` 을 바꿔 수정일이 틀린다).
   TTL 10분 캐시, 상한 5,000 URL(종류마다 최근 것부터). DB 실패 시 **정적 URL만 담은 유효한 sitemap**을 반환(503로 죽이지 않음).
+
+### (a-2) 내용이 바뀐 날 · 네이버 자동 알림 · RSS · 404 (2026-12-27, 규칙 101 — `.claude/rules/seo.md`)
+- `Exhibition.contentUpdatedAt` · `Post.contentUpdatedAt` — 방문자에게 보이는 값이 실제로 달라졌을 때만. 판정 `lib/contentDate.ts`(저장 전 값과 저장할 값을 견준다 — jsonb 키 순서·날짜 글자·없음을 같은 것으로).
+- 공개·내용 수정·삭제 → `lib/searchNotify.ts`: ① 그 화면의 첫 HTML·사이트맵·RSS 기억 버리기(`forgetSeo`·`lib/seoFeedCache.ts`) ② 공개된 공고·칼럼이면 `lib/indexNow.ts` 로 네이버에 알림(10초 모아 한 번, 5초 제한, 실서버에서만, 저장은 기다리지 않는다).
+  부르는 곳: `routes/exhibition.ts`(주최 등록·수정·사진) · `approval.ts`(승인·거절·수정 요청 승인·갤러리 승인/거절) · `operation.ts`(모집 마감) · `community.ts`(글 CUD·탭 옮기기) · `lib/deletion.ts`(공모·갤러리 삭제) · `auth.ts`(탈퇴).
+- `GET /rss.xml`(최신 공고·칼럼 50, 비회원이 보는 본문까지, 10분 기억, 실패하면 503) · `GET /<IndexNow 키>.txt`.
+- 없는·비공개 공고와 없는 글은 **404**(같은 SPA 화면 · `no-store`) — 우리 앱(`isOurApp`)과 DB 실패에만 200.
 
 ### (b) 상세 페이지 meta 주입 — `lib/seoMeta.ts`
 - 대상: `/exhibitions/:id`, `/galleries/:id`, `/shows/:id`, `/portfolio/:id`, `/@:handle`(작가→갤러리 순), `/community/:id`, `/feed?story=` +
@@ -1293,6 +1300,7 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 - 사람에게는 높이 0(요소에 직접 건 스타일) · 4초 뒤에도 앱이 안 뜨면 펼친다 · 사진은 받지 않는다.
 
 ### 킬스위치 / 환경변수
+- `INDEXNOW=off` → 네이버 자동 알림만 끈다. 켜는 변수는 없다(`NODE_ENV=production` + Render 의 `RENDER=true`).
 - `SEO_BODY=off` → 본문만 끈다(제목·설명은 그대로).
 - `SEO_META=off` → 주입만 비활성(robots/sitemap은 유지). Render 대시보드에서 즉시 되돌릴 수 있는 1차 롤백 수단.
 - `PUBLIC_BASE_URL` (기본 `https://artlink.cc`) → sitemap·og:url·이미지 절대경로 기준값.
@@ -1308,7 +1316,8 @@ SPA라 서버가 내려주는 HTML이 모든 URL에서 동일했다. 그 결과 
 - 2026-12-10: `seo.test.ts` +9(갤러리 없는 공모 · canonical · 목록 제목 · 사이트맵 글·핸들·수정일) · `seo-bots.test.ts` 9(로봇 판정 · robots · noindex · 통계에서 빼기) · 프론트 `seoBotFilter.test.ts` 2.
   로컬 운영 모드(빌드 + `NODE_ENV=production`)에서 목록·상세 제목·대표 주소, 하니스로 고치기 전('찾을 수 없습니다') / 뒤(공모 제목·칼럼 본문) 확인.
 - 2026-12-19: `seo-body.test.ts` 20 · `seoMarkers.test.ts` +1. 운영 모드로 띄워 사이트맵 주소 전부(약관 둘 빼고)에 본문이 있는지, `scratchpad/seo/first-html.mjs` 로 크롬·사파리 엔진에서 앱이 뜨기 전 높이 0 확인.
-- 로컬 프로덕션 모드 실기동 확인: 공모/갤러리별 meta 주입, PENDING·탈퇴·비정수 id·없는 id 전부 원본 폴백, 킬스위치 동작, 805회 연속 요청 시 **429 없이 전부 200**(한도 초과분은 기본 meta).
+- 2026-12-27: `content-date.test.ts` 15(고치면·같은 값이면·조회로는 · 소스 가드) · `search-notify.test.ts` 16(어디서·무엇을 보내나 · 실패해도 · 404 · RSS) · 프론트 `searchLinks.test.ts` 3.
+- 로컬 프로덕션 모드 실기동 확인: 공모/갤러리별 meta 주입, PENDING·탈퇴·비정수 id·없는 id 전부 원본 폴백(공모·글은 2026-12-27 부터 404), 킬스위치 동작, 805회 연속 요청 시 **429 없이 전부 200**(한도 초과분은 기본 meta).
 - XSS 실물 검증: 제목 `"><script>...`, 소개 `<img src=x onerror=...>`인 공모를 실제로 만들어 응답을 **jsdom으로 파싱** → script 태그는 앱 번들 1개뿐, img 0개, `on*` 이벤트 핸들러 0개, 페이로드는 전부 텍스트로 파싱됨.
 
 ## 배포 구조 (Render.com)

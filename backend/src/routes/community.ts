@@ -49,6 +49,8 @@ import {
   type SeriesLabel,
 } from '../lib/postSeries';
 import { isBotUserAgent } from '../lib/bot';
+import { postStamp } from '../lib/contentDate';
+import { postChanged, postRemoved } from '../lib/searchNotify';
 
 const router = Router();
 
@@ -949,6 +951,7 @@ router.post('/', authenticate, validate(createSchema), async (req, res, next) =>
       },
       include: { author: authorSelect },
     });
+    postChanged(post.id);   // 칼럼이면 검색엔진에 알린다 — 다른 탭·익명 글은 알리지 않는다(규칙 101)
     // 시리즈 맨 끝 편으로
     let seriesNote: { title: string; index: number } | null = null;
     if (series) {
@@ -1014,11 +1017,13 @@ router.patch('/:id/notice', authenticate, authorize('ADMIN'), async (req, res, n
       throw new AppError('남의 익명 글은 공지로 지정할 수 없습니다. 작성자에게 실명 전환을 요청해 주세요.', 400);
     }
 
+    const stamp = want && mine ? postStamp(post, { anonymous: false }) : {};   // 공지 표시는 내용이 아니다. 익명이 풀려 이름이 보이는 것만
     const updated = await prisma.post.update({
       where: { id },
-      data: { notice: want, ...(want && mine ? { anonymous: false } : {}) },
+      data: { notice: want, ...(want && mine ? { anonymous: false } : {}), ...stamp },
       select: { notice: true },
     });
+    if (stamp.contentUpdatedAt) postChanged(id);
     res.json({ notice: updated.notice });
   } catch (e) { next(e); }
 });
@@ -1056,7 +1061,11 @@ router.patch('/:id/category', authenticate, async (req, res, next) => {
           : `‘${tab.name}’ 탭은 익명 글을 받지 않아요. 글을 고쳐 익명을 끈 뒤 옮겨 주세요.`, 400);
       }
     }
-    if (tab.id !== post.categoryId) await prisma.post.update({ where: { id }, data: { categoryId: tab.id } });
+    if (tab.id !== post.categoryId) {
+      // 탭은 분류라 '내용이 바뀐 날'은 그대로 둔다 — 다만 칼럼 탭으로 온 글은 칼럼으로 공개된 것이라 알린다(규칙 101)
+      await prisma.post.update({ where: { id }, data: { categoryId: tab.id } });
+      postChanged(id);
+    }
     res.json({ category: { id: tab.id, name: tab.name, slug: tab.slug } });
   } catch (e) { next(e); }
 });
@@ -1112,7 +1121,7 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
     const me = req.user!;
     const post = await prisma.post.findUnique({
       where: { id },
-      select: { authorId: true, notice: true, anonymous: true, images: true, cover: true, videos: true, poll: true, categoryId: true, doc: true, seriesId: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
+      select: { authorId: true, title: true, body: true, notice: true, anonymous: true, images: true, cover: true, videos: true, poll: true, categoryId: true, doc: true, seriesId: true, category: { select: { id: true, name: true, active: true, writePolicy: true, allowAnonymous: true } } },
     });
     if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
     if (post.authorId !== me.id) {
@@ -1157,20 +1166,29 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
       content = { body };
     }
 
+    // 방문자에게 보이는 값 — 하나라도 실제로 달라졌을 때만 '내용이 바뀐 날'이 바뀐다(규칙 101)
+    const visible = {
+      title: req.body.title.trim() as string, body: content.body, anonymous,
+      ...(content.doc ? {
+        doc: content.doc as object, images: content.images, videos: content.videos,
+        // 대표 사진 — 보냈으면 그것(이 글의 사진일 때만), 안 보낸 옛 화면이면 고른 사진이 남아 있을 때만 그대로
+        cover: pickCover(req.body.cover !== undefined ? req.body.cover : post.cover, content.images ?? []),
+        poll: content.poll ? content.poll as unknown as Prisma.InputJsonValue : Prisma.DbNull,
+      } : {}),
+    };
+    // 옛 글(문서 없음)을 새 편집기로 열어 그대로 올린 것은 고친 게 아니다 — 화면에 보이던 모양(legacyToPostDoc)과 견준다
+    const stamp = postStamp({ ...post, doc: post.doc ?? legacyToPostDoc(post.body, post.images) }, visible);
     const updated = await prisma.post.update({
       where: { id },
       data: {
-        title: req.body.title.trim(), body: content.body, anonymous,
-        ...(content.doc ? {
-          doc: content.doc as object, docVersion: POST_DOC_VERSION, images: content.images, videos: content.videos, excerpt: content.excerpt ?? null,
-          // 대표 사진 — 보냈으면 그것(이 글의 사진일 때만), 안 보낸 옛 화면이면 고른 사진이 남아 있을 때만 그대로
-          cover: pickCover(req.body.cover !== undefined ? req.body.cover : post.cover, content.images ?? []),
-          poll: content.poll ? content.poll as unknown as Prisma.InputJsonValue : Prisma.DbNull,
-        } : {}),
+        ...visible,
+        ...(content.doc ? { docVersion: POST_DOC_VERSION, excerpt: content.excerpt ?? null } : {}),
         ...(moving ? { categoryId: tab && 'id' in tab ? (tab as { id: number }).id : null } : {}),
+        ...stamp,
       },
       include: { author: authorSelect, category: true },
     });
+    if (stamp.contentUpdatedAt || moving) postChanged(id);
     if (moveTo) await appendToSeries(moveTo.id, me.id, [id]);
     else if (wantSeries == null && post.seriesId != null) await removeFromSeries(prisma, id, post.seriesId);
     // 고친 글의 작업본은 지운다(올렸으니 끝)
@@ -1204,12 +1222,13 @@ router.patch('/:id', authenticate, validate(updateSchema), async (req, res, next
 router.delete('/:id', authenticate, async (req, res, next) => {
   try {
     const id = parseInt(req.params.id as string);
-    const post = await prisma.post.findUnique({ where: { id }, select: { authorId: true, images: true, videos: true } });
+    const post = await prisma.post.findUnique({ where: { id }, select: { authorId: true, images: true, videos: true, categoryId: true, anonymous: true } });
     if (!post) throw new AppError('글을 찾을 수 없습니다.', 404);
     if (post.authorId !== req.user!.id && req.user!.role !== 'ADMIN') {
       throw new AppError('삭제 권한이 없습니다.', 403);
     }
     await prisma.post.delete({ where: { id } });
+    postRemoved(id, post);   // 이 주소는 이제 404 다 — 칼럼이었으면 검색엔진에 알린다(규칙 101)
     // 글쓴이가 글쓰기로 올린 사진·동영상 가운데 이제 아무도 안 쓰는 것만 지운다(남의 파일·다른 글의 것은 그대로)
     await cleanupPostImages([...post.images, ...post.videos], post.authorId);
     maybePrune();

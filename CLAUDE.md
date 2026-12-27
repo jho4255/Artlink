@@ -30,7 +30,7 @@ ArtLink — 갤러리-아티스트 매칭 모바일웹 플랫폼 (PWA). 3가지 
 | `.claude/rules/admin.md` | 관리자 화면 · 통계 · 1:1 문의 알림 | 58, 64, 78, 89 |
 | `.claude/rules/auth-mobile.md` | 가입·로그인·메일 · 안드로이드/iOS 앱 · 카카오 | 52, 66, 79, 86, 100 |
 | `.claude/rules/images.md` | 업로드 이미지 · 썸네일 | 21b, 55 |
-| `.claude/rules/seo.md` | 검색 노출(robots · 사이트맵 · 페이지 제목 · 첫 HTML 의 본문) · 로봇 거르기(조회수·방문 통계) | 97, 99 (마커는 이 파일 25) |
+| `.claude/rules/seo.md` | 검색 노출(robots · 사이트맵 수정일 · RSS · 네이버 자동 알림 · 페이지 제목 · 첫 HTML 의 본문 · 없는 글 404) · 로봇 거르기(조회수·방문 통계) — **공모·글을 고치거나 지우는 라우트를 만들 때도** | 97, 99, 101 (마커는 이 파일 25) |
 | `.claude/rules/ui-scenarios.md` | 유저 시나리오 · 공통 화면(Navbar·하단 탭바·마이페이지) | '유저 시나리오 및 UI 로직 상세' 절 |
 
 ## Commands
@@ -98,7 +98,7 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 
 ## Testing
 
-- **테스트 수**(2026-12-19): Backend 2075 (supertest, `artlink_test` DB 순차) · Frontend 2062 (jsdom) · E2E 556(11-30 기준 — 그 뒤 `93`·`94` 스펙 6 · 12-10 `81` 3·`13` 1 추가). 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
+- **테스트 수**(2026-12-27): Backend 2112 (supertest, `artlink_test` DB 순차) · Frontend 2071 (jsdom) · E2E 556(11-30 기준 — 그 뒤 `93`·`94` 스펙 6 · 12-10 `81` 3·`13` 1 추가). 그 전 실행 기록은 git 이력(`git log -p CLAUDE.md`)에 있다.
   ⚠️ `selection-deadline` 의 '선정 마감일 당일' 1건은 **로컬에서 KST 0~9시에 돌리면 실패한다**(코드 결함 아님, 2026-12-11 확인) — 로컬 Postgres 시간대가 `Asia/Seoul` 이고
   Prisma 는 raw SQL 의 Date 를 `timestamptz` 로 보내 `timestamp` 칸이 9시간 당겨 읽히는데, 그 테스트만 '지금 시각'을 마감일로 넣는다. 실제 마감일은 날짜만(UTC 0시)이라 어느 시간대에서도 맞게 판정된다.
 - 전체 실행 기준선: 실패는 `12`(FAQ 복원 전 스펙) 1개·`53`(핸들 주소 2개, 실행 순서 의존 — 2026-11-14 고쳤다, 전체 실행 재확인 전) 뿐 — 2026-11-13 445개 중 435 통과 · 4 건너뜀 · 그 밖의 실패 3개는 아래 두 ⚠️ 와 `59` 위치자로 고쳤다. (옛 주의 '전체 실행 전에 백엔드를 새로 띄울 것'의 이유였던 조회수 '30분 안 같은 사람' 기억은 2026-12-06 에 없앴다 — 커뮤니티 조회수는 화면을 열 때마다 센다.) ⚠️ 읽은 알림은 안 읽은 알림 뒤로 가므로(벨은 10줄) 알림을 다시 누르는 스펙은 시작할 때 `read-all` 할 것(`78` B — 전체 실행에선 작가 계정에 안 읽은 알림이 99개 넘게 쌓인다). ⚠️ E2E 의 `DATABASE_URL` 에 Prisma 전용 옵션(`?connection_limit=…`)을 붙이지 말 것 — `38`·`56` 이 그 주소로 `psql` 을 불러 'invalid URI query parameter' 로 실패한다. 그 밖에 `62` F(프로필 탭 주소 칸)가 가끔 흔들린다: 프로필 탭이 `/auth/me` 응답으로 입력 칸을 다시 채워, 응답이 늦으면 먼저 친 글자를 덮는 옛 경쟁 — 다시 돌리면 통과
@@ -263,6 +263,7 @@ pkill -f 'ArtLink/backend/node_modules/.bin/tsx watch'; pkill -f 'ArtLink/fronte
 - **안드로이드 앱(규칙 79)** 환경 변수 — `KAKAO_APP_ID`(카카오 콘솔의 앱 ID 숫자 — 앱 카카오 로그인 토큰 확인, 없으면 그 길만 503) · `FIREBASE_SERVICE_ACCOUNT`(Firebase 서비스 계정 JSON 또는 base64 · **저장소·문서에 적지 말 것**, 없으면 푸시 꺼짐) ·
   `PUSH=off`(코드 배포 없이 푸시 끄기) · `ANDROID_CERT_SHA256`(App Links 지문, 쉼표 구분 — Play 앱 서명 키) · `APPLE_TEAM_ID`(iOS 유니버설 링크·비밀번호 자동 채우기 — 애플 개발자 팀 ID 10자, 규칙 100). 앱 자체는 스토어로 나가고 웹 배포와 따로다
 - **카카오 중계(규칙 86)** 환경 변수 — `KAKAO_AUTH_URL`·`KAKAO_API_URL`(비우면 카카오로 바로) · `KAKAO_RELAY_SECRET`(Worker `RELAY_SECRET` 과 같은 값 · **저장소·문서에 적지 말 것**). 설치는 `infra/cloudflare/README.md`
+- **네이버 자동 알림(규칙 101)** — 환경 변수를 넣을 것은 없다. Render 가 넣는 `RENDER` 로 실서버인지 가린다 · 끄개 `INDEXNOW=off`
 - **이미지 업로드**: Cloudinary 환경변수 유무로 자동 전환 (있으면 Cloudinary, 없으면 디스크)
 - **정적 파일 캐시**(`backend/src/lib/staticCache.ts`, 2026-10-04): 해시 번들 `assets/` 만 1년 immutable · 앱 셸(index.html·sw.js…) no-store · **그 밖의 고정 이름 파일은 no-cache**(ETag 304).
   ⚠️ 예전엔 assets 가 아닌 것까지 1년 immutable 이라 ArtLook scene.js 가 Cloudflare 에 옛 판으로 30일 굳어 있었고, 푸터 회사 정보도 고쳐도 안 바뀌었다(규칙 65).

@@ -12,6 +12,8 @@ import { notifyApprovalRequest } from '../lib/telegram';
 import { LOCK_NS, withKeyLock } from '../lib/keyLock';
 import { deleteExhibitionWithNotice, deleteGalleryWithNotice, exhibitionDeleteFacts } from '../lib/deletion';
 import { readAttachments } from '../lib/exhibitionAttachments';
+import { contentChangedNow, exhibitionStamp } from '../lib/contentDate';
+import { exhibitionChanged, exhibitionsRemoved, publicExhibitionIds } from '../lib/searchNotify';
 
 const router = Router();
 
@@ -204,12 +206,16 @@ router.patch('/gallery/:id', authenticate, authorize('ADMIN'), async (req, res, 
     const id = parseInt(req.params.id as string);
     const existing = await prisma.gallery.findUnique({ where: { id } });
     if (!existing) throw new AppError('갤러리를 찾을 수 없습니다.', 404);
+    const wasPublic = await publicExhibitionIds({ galleryId: id });
 
     const gallery = await prisma.gallery.update({
       where: { id },
       // 재승인 시 이전 거절 사유를 남기지 않도록 APPROVED면 rejectReason 초기화
       data: { status, rejectReason: status === 'APPROVED' ? null : rejectReason, reviewedAt: new Date() }
     });
+    // 갤러리가 내려가면 그 갤러리의 공고도 함께 안 보인다(publicExhibitionWhere) — 검색엔진에 알린다(규칙 101)
+    if (status === 'REJECTED') exhibitionsRemoved(wasPublic);
+    else if (existing.status !== 'APPROVED') (await publicExhibitionIds({ galleryId: id })).forEach(exhibitionChanged);
 
     // 승인/거절 → Gallery 오너에게 알림
     try {
@@ -242,13 +248,18 @@ router.patch('/exhibition/:id', authenticate, authorize('ADMIN'), async (req, re
     const id = parseInt(req.params.id as string);
     const existing = await prisma.exhibition.findUnique({ where: { id } });
     if (!existing) throw new AppError('공모를 찾을 수 없습니다.', 404);
+    const wasPublic = await publicExhibitionIds({ id });
 
     const exhibition = await prisma.exhibition.update({
       where: { id },
       // 재승인 시 이전 거절 사유를 남기지 않도록 APPROVED면 rejectReason 초기화
-      data: { status, rejectReason: status === 'APPROVED' ? null : rejectReason, reviewedAt: new Date() },
+      // 승인된 때가 방문자에게 처음 보인 때다 — '내용이 바뀐 날'도 그날로(규칙 101)
+      data: { status, rejectReason: status === 'APPROVED' ? null : rejectReason, reviewedAt: new Date(), ...contentChangedNow(status === 'APPROVED' && existing.status !== 'APPROVED') },
       include: { gallery: { select: { ownerId: true, name: true } } },
     });
+    // 공개됐거나 내려갔으면 검색엔진에 알린다. 심사 중이던 것을 거절한 건 바깥에 보인 적이 없어 알리지 않는다
+    if (status === 'APPROVED' && existing.status !== 'APPROVED') exhibitionChanged(id);
+    if (status === 'REJECTED') exhibitionsRemoved(wasPublic);
 
     // 승인/거절 → Gallery 오너에게 알림
     // 주관 갤러리가 없으면 알릴 사람이 없다 — 아트링크 주최 공모는 애초에 승인 절차를 안 타므로
@@ -430,7 +441,9 @@ router.patch('/edit-request/:id', authenticate, authorize('ADMIN'), async (req, 
         if (target.selectionDeadline && picked.deadline) {
           assertSelectionOrder(target.selectionDeadline, new Date(picked.deadline), target.submissionDeadline);
         }
-        await prisma.exhibition.update({ where: { id: existingReq.targetId }, data: picked });
+        const stamp = exhibitionStamp(target, picked);
+        await prisma.exhibition.update({ where: { id: existingReq.targetId }, data: { ...picked, ...stamp } });
+        if (stamp.contentUpdatedAt) exhibitionChanged(existingReq.targetId);
         if (typeof picked.title === 'string') await syncExhibitionChatTitle(existingReq.targetId, picked.title);
       }
     }
