@@ -197,6 +197,7 @@ export function guestPageKind(path: string): PageKind {
   if (p === '/support') return { label: '고객센터' };
   if (p === '/terms' || p === '/privacy') return { label: '약관·개인정보' };
   if (/^\/join\/[^/]+$/.test(p)) return { label: '초대 코드' };
+  if (p === '/links') return { label: '링크 모음' };   // 2026-12-27 — 인스타 프로필 링크(규칙 102)
   return { label: '기타' };
 }
 

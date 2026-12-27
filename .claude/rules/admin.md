@@ -22,6 +22,10 @@ paths:
   - "frontend/src/pages/SupportPage.tsx"
   - "scratchpad/guest-activity/**"
   - "scratchpad/admin-review-2026-11/**"
+  - "backend/src/lib/linkPage.ts"
+  - "backend/src/routes/linkPage.ts"
+  - "frontend/src/lib/linkPage.ts"
+  - "frontend/src/pages/LinksPage.tsx"
 ---
 
 # 관리자 화면 · 통계 · 1:1 문의 알림
@@ -165,3 +169,22 @@ paths:
       하니스 `scratchpad/admin-review-2026-11/shots-after.cjs`(PC·휴대폰 · `webkit` — 가로 넘침 · 누를 것 크기 · 페이지 오류).
     - 회귀: backend `admin-console.test.ts`(12) · `admin-oversight.test.ts` · `operations-extended.test.ts`(혜택 404) · frontend `adminConsole.test.ts` · `myPageMenu.test.ts` · `adminUserVisits.test.ts` ·
       e2e `07`·`15`(도우미 `openApproval`) · `19` · `59`·`64`([통계] 탭) · `63`·`88` JRN-03(아트링크 주최는 [주최 공모]로) · `66` · `70` · `71`·`76`(도우미 `hostedRow`·`hostedMenu`) · `04` — 관련 19개 파일 83개 통과(2026-11-21).
+
+102. **링크 모음 페이지 `/links` — 링크트리 대신 우리 페이지, 관리자가 [링크 페이지] 탭에서 고친다** (2026-12-27, 사용자: "링크트리 말고 우리 서버에서" → 목업 확인 → B안(관리자 편집))
+    - **화면** `pages/LinksPage.tsx` — **Layout 밖**(App.tsx, 커뮤니티 글쓰기와 같은 자리): 상단 메뉴·하단 탭바·소개/홈페이지 팝업 없이 로고 + '갤러리와 작가를 잇다' + 버튼 목록.
+      로고는 앱 아이콘 `/favicon.png`(글자가 가장자리까지 차 있어 원에 `object-contain p-3` — 꽉 채우면 'Link' 아래가 잘린다).
+      사이트 안 주소(`/…` 또는 `https://artlink.cc/…`)는 `<Link>` 로 앱 안에서, 바깥은 새 창. 아이콘은 주소로 고른다(`lib/linkPage.ts linkIcon` — 인스타·스레드·X·네이버 블로그·유튜브·카카오·홈·공모·그 밖).
+      검정(강조) 버튼은 줄마다 `highlight`. `/:handleSeg` 보다 정적 경로가 우선이라 작가 주소로 잡히지 않는다.
+    - **저장** `AppSetting` 한 행(key `linkPage`, JSON 배열 `{label,url,highlight,visible}`) — **표를 새로 만들지 않았다**(마이그레이션 없음). 행이 없거나 깨졌으면 기본 목록(`lib/linkPage.ts DEFAULT_LINKS` — 홈페이지 · 진행 중인 작가 공모 · Instagram · Threads · X · 네이버 블로그).
+      ⚠️ 빈 배열은 '전부 지움'으로 저장된다(기본 목록으로 돌아가지 않는다).
+    - **API** `GET /api/link-page`(누구나 — 보이기 둔 것만, `visible` 칸 없이) · `GET/PUT /api/admin/link-page`(ADMIN — 숨긴 줄까지, 통째로 저장, 순서 = 배열 순서, 틀리면 400 + 'N번째 링크').
+    - ⚠️⚠️ **주소는 https 또는 사이트 안 경로(`/…`)만** — `backend/src/lib/linkPage.ts isAllowedLinkUrl` 하나. `javascript:`·`data:`·`http:`·`//다른곳`·`/\`·계정 정보가 붙은 주소는 받지 않는다.
+      이 주소가 공개 페이지의 `<a href>` 와 **첫 HTML**(규칙 99, `seoBody LISTS['/links']`)에 그대로 들어가기 때문이다. 화면 `frontend/src/lib/linkPage.ts` 는 **같은 함수의 거울**(저장 전 그 칸에서 알려 주는 용도) — `linkPage.test.ts` 가 두 함수 본문·상한을 소스로 대조한다.
+    - **검색** — `seoMeta PAGE_META['/links']`(제목·canonical) + 첫 HTML 본문(보이는 링크만). 그래서 **사이트맵 정적 주소에도 실린다**(`PAGE_PATHS`). 저장하면 그 본문의 60초 기억을 버린다(`seoBody forgetListBody('/links')`).
+      비회원 둘러보기 화면 이름 '링크 모음'(`guestActivity.ts guestPageKind`, 규칙 64) — 인스타에서 몇 명이 들어와 어디를 눌렀는지 [통계]에서 본다.
+    - **편집 화면** `components/admin/LinkPageSection.tsx`(메뉴 [화면 관리 › 링크 페이지], `myPageMenu.ts` `link-page`): 줄마다 버튼 글자 · 연결 주소 · 강조 · 보이기 · 삭제 · ▲▼.
+      고치는 동안은 화면 안에서만 바뀌고 아래 [저장] 한 번에 보낸다 · 저장 안 하고 떠나면 `useUnsavedChanges` 가 묻는다 · 빈/틀린 칸은 [저장]을 한 번 누른 뒤부터 빨갛게(쓰는 중엔 혼내지 않는다).
+      저장 바는 다른 편집 화면처럼 모바일 하단 탭바 위(`bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]`).
+    - 로컬 확인은 **테스트 관리자**로(규칙 89 — 복제본의 관리자 셋은 실제 계정): `admin-test@test.artlink.local` 행을 만들고 개발자 로그인.
+    - 회귀: backend `link-page.test.ts`(기본 목록 · 권한 · 저장·숨김 · 빈 목록 · 나쁜 주소 10종 · 상한 · 깨진 값 · 첫 HTML 이스케이프·숨김 · 저장 즉시 반영) · `seo.test.ts`(PAGE_PATHS) ·
+      frontend `linkPage.test.ts`(서버와 같은 함수 · 아이콘 · 안쪽 주소 · Layout 밖 · 메뉴와 분기 짝).

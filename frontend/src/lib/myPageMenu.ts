@@ -11,7 +11,7 @@
  */
 import {
   Camera, FileText, Heart, Star, Ticket, Building2, Bookmark, Home,
-  Check, Eye, AlertTriangle, Search, ClipboardList, ListChecks, Wrench, Frame, Megaphone, BarChart3, MessageSquare,
+  Check, Eye, AlertTriangle, Search, ClipboardList, ListChecks, Wrench, Frame, Megaphone, BarChart3, MessageSquare, Link2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -112,6 +112,7 @@ const ADMIN_TABS: MyPageTab[] = [
   { id: 'hero-manage', label: '히어로 관리', icon: Eye, group: '화면 관리' },
   { id: 'gotm-manage', label: '이달의 갤러리', icon: Star, group: '화면 관리' },
   { id: 'ad-manage', label: '광고 관리', icon: Megaphone, group: '화면 관리' },
+  { id: 'link-page', label: '링크 페이지', icon: Link2, group: '화면 관리' },   // artlink.cc/links(2026-12-27, 규칙 102)
   { id: 'todo', label: '할 일 보드', icon: ListChecks, group: '도구' },
   { id: 'dev-tools', label: '개발자 도구', icon: Wrench, group: '도구' },
 ];

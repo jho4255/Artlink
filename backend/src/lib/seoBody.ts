@@ -29,6 +29,7 @@ import { sortByInitialThenName } from './hangulIndex';
 import { activeColumnTab } from './postPreview';
 import { postExcerpt, safeLinkHref, type GalleryItem, type PostDoc, type PostNode } from './postDoc';
 import { baseUrl, clampText, displayName, escapeAttr as esc, exhibitionTypeLabel, fmtKst, joinParts, safeImageUrl } from './seoHtml';
+import { publicLinks, readLinkItems } from './linkPage';
 
 /** 앱이 들어갈 자리 — `frontend/index.html` 에 이 모양 그대로 있어야 한다(`seoMarkers.test.ts` 가 본다) */
 export const ROOT_EMPTY = '<div id="root"></div>';
@@ -301,6 +302,8 @@ const LISTS: Record<string, () => Promise<string>> = {
     return nav + section('모집 중인 공모', calls) + section('칼럼', columns) + section('커뮤니티', recent) + section('전시', shows);
   },
   '/exhibitions': () => openCalls(),
+  // 링크 모음(규칙 102) — 관리자가 고친 목록. 주소는 저장할 때 https·사이트 안 경로만 받았다(linkPage.isAllowedLinkUrl)
+  '/links': async () => list(publicLinks(await readLinkItems()).map((l) => link(l.url, l.label))),
   '/shows': () => currentShows(100),
   '/community': () => posts({}, 20),
   '/galleries': async () => {
@@ -330,6 +333,9 @@ const lists = new Map<string, { html: string | null; exp: number; pending: Promi
 
 /** 테스트 전용 */
 export function clearListBodies(): void { lists.clear(); }
+
+/** 그 목록 화면의 기억만 버린다 — 관리자가 고친 내용이 다음 요청에 바로 나가게(링크 모음 페이지, 규칙 102) */
+export function forgetListBody(path: string): void { lists.delete(path); }
 
 export async function listBody(path: string, title: string, description: string): Promise<string | null> {
   const build = Object.prototype.hasOwnProperty.call(LISTS, path) ? LISTS[path] : undefined;

@@ -104,6 +104,11 @@ const PAGE_META: Record<string, { title: string; description: string }> = {
     title: '개인정보처리방침 | ArtLink 아트링크',
     description: '아트링크(ArtLink) 개인정보처리방침.',
   },
+  // 링크 모음(2026-12-27, 규칙 102) — 인스타그램 프로필 링크. 본문(첫 HTML)은 seoBody LISTS 가 관리자가 고친 목록으로 만든다
+  '/links': {
+    title: 'ArtLink 아트링크 | 링크 모음',
+    description: '아트링크 홈페이지 · 진행 중인 작가 공모 · 인스타그램 · 스레드 · X · 네이버 블로그.',
+  },
 };
 
 /** 검색용 제목을 따로 적는 목록 화면 — 사이트맵의 정적 주소도 이 목록에서 온다 */

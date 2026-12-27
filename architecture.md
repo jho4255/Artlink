@@ -3667,3 +3667,18 @@ lib/portfolioMetrics.ts  글꼴 6종의 실제 폭 표 → countLines · proseHe
 - **배너 순서**: 숫자 '순서' 칸을 없애고 목록의 ↑↓(끌어 옮기기 없음 — 휴대폰에서 스크롤과 싸운다). PATCH 는 여전히 `order` 를 받는다(옛 화면).
 - **검증**: backend `community-home-column.test.ts` 6 · `community-cover.test.ts` 6 · `hero.test.ts`「히어로 배너 순서」5 · frontend `homeColumn.test.ts` 9 · `homeTabs.test.ts` · `postCover.test.ts` 11 · `heroOrder.test.ts` 3 ·
   e2e `81`(칼럼 탭 · PC 한 줄 · 빈 칼럼 · 좁은 줄) · `79` A(대표 사진 고르기 → 목록 그림) · `13`(배너 ↑↓ → 홈 순서) · 하니스 `scratchpad/home-column-mock/look.js [chromium|webkit]`(PC 5폭 × 비회원·로그인 · 가로채기 다섯 · 휴대폰 3폭).
+
+## 링크 모음 페이지 `/links` (2026-12-27, admin.md 규칙 102)
+
+인스타그램 프로필 등에 거는 링크트리를 대신하는 우리 페이지. 관리자가 마이페이지 [화면 관리 › 링크 페이지]에서 고친다.
+
+| 층 | 파일 | 하는 일 |
+|---|---|---|
+| 규칙 | `backend/src/lib/linkPage.ts` | 기본 목록 · 주소 검사(`isAllowedLinkUrl` — https 또는 `/…`) · zod 스키마 · `AppSetting`(key `linkPage`) 읽기/쓰기 · 방문자용 걸러내기 |
+| API | `routes/linkPage.ts` · `routes/admin.ts` | `GET /api/link-page`(공개, 보이는 것만) · `GET/PUT /api/admin/link-page`(ADMIN, 통째로 저장) |
+| 검색 | `lib/seoMeta.ts PAGE_META` · `lib/seoBody.ts LISTS` | 제목·canonical · 첫 HTML 에 링크 목록(규칙 99) · 사이트맵 정적 주소 |
+| 통계 | `lib/guestActivity.ts guestPageKind` | 비회원 둘러보기에서 '링크 모음' |
+| 화면 | `frontend/src/pages/LinksPage.tsx` | Layout 밖 단독 화면 · 사이트 안은 `<Link>`, 바깥은 새 창 · 주소로 아이콘 |
+| 편집 | `frontend/src/components/admin/LinkPageSection.tsx` | 줄 편집 · ▲▼ · 강조/보이기 · 저장 전 칸 검사(`frontend/src/lib/linkPage.ts` — 서버 함수의 거울) |
+
+DB 스키마 변경 없음. 테스트: backend `link-page.test.ts` · frontend `linkPage.test.ts`.

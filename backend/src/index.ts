@@ -45,6 +45,7 @@ import guestbookRoutes from './routes/guestbook';
 import adRoutes from './routes/ad';
 import operationRoutes from './routes/operation';
 import settingsRoutes from './routes/settings';
+import linkPageRoutes from './routes/linkPage';
 import visitRoutes from './routes/visit';
 import guestActivityRoutes from './routes/guestActivity';
 import pushRoutes from './routes/push';
@@ -200,6 +201,7 @@ app.use('/api/guestbook', guestbookRoutes);
 app.use('/api/ads', adRoutes);
 app.use('/api/operations', operationRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/link-page', linkPageRoutes);   // 링크 모음 페이지(2026-12-27, 규칙 102)
 app.use('/api/visits', visitRoutes);   // 일간 방문 기록(2026-09-28, Admin [통계])
 app.use('/api/guest-activity', guestActivityRoutes);   // 비회원 둘러보기(2026-10-03, Admin [통계])
 app.use('/api/push', pushRoutes);   // 앱 기기 토큰(2026-11-09, 규칙 79)

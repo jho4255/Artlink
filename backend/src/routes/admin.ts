@@ -13,6 +13,8 @@ import { clampDays, statsSummary, statsMembers, statsCalls, statsGalleries, stat
 import { filledCount, hasCaption, hasCareer, MIN_WORKS } from '../lib/artistCompleteness';
 import { kstDay } from '../lib/visitStats';
 import { NOT_GUEST } from '../lib/guestArtists';
+import { linkItemsSchema, readLinkItems, saveLinkItems } from '../lib/linkPage';
+import { forgetListBody } from '../lib/seoBody';
 
 const router = Router();
 
@@ -620,6 +622,35 @@ router.put('/dev-settings', authenticate, authorize('ADMIN'), async (req, res, n
     }
     if (allowAcceptedRevert !== undefined) await setSettingBool(ALLOW_ACCEPTED_REVERT, allowAcceptedRevert);
     res.json(await devSettings());
+  } catch (error) { next(error); }
+});
+
+/**
+ * 링크 모음 페이지(`/links`, 2026-12-27, 규칙 102) — 숨긴 줄까지 전부
+ * GET /api/admin/link-page → { items: [{ label, url, highlight, visible }] }
+ */
+router.get('/link-page', authenticate, authorize('ADMIN'), async (_req, res, next) => {
+  try {
+    res.json({ items: await readLinkItems() });
+  } catch (error) { next(error); }
+});
+
+/**
+ * 링크 모음 페이지 저장 — 목록을 통째로 바꾼다(순서 = 배열 순서)
+ * PUT /api/admin/link-page  body: { items: [{ label, url, highlight?, visible? }] }
+ * 주소는 https 또는 사이트 안 경로(`/…`)만(`lib/linkPage.ts isAllowedLinkUrl`). 틀리면 400 + 몇 번째 줄인지.
+ */
+router.put('/link-page', authenticate, authorize('ADMIN'), async (req, res, next) => {
+  try {
+    const parsed = linkItemsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const row = typeof issue?.path?.[1] === 'number' ? `${(issue.path[1] as number) + 1}번째 링크: ` : '';
+      throw new AppError(`${row}${issue?.message ?? '입력이 올바르지 않습니다.'}`, 400);
+    }
+    await saveLinkItems(parsed.data.items);
+    forgetListBody('/links');   // 첫 HTML 본문(규칙 99)의 60초 기억을 버린다 — 저장한 목록이 바로 나가게
+    res.json({ items: await readLinkItems() });
   } catch (error) { next(error); }
 });
 

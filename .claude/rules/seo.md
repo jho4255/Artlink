@@ -42,6 +42,7 @@ paths:
       ⚠️ index.html 의 기본 블록에는 넣지 말 것 — 주입하지 않는 모든 화면(로그인·고객센터…)이 홈을 대표 주소로 가리키게 된다(`seoBotFilter.test.ts` 가 막는다).
     - **목록 화면 제목**(`seoMeta.ts PAGE_META` — `/`·`/exhibitions`·`/galleries`·`/shows`·`/artists`·`/community`, 제목·설명은 DB 를 안 본다 → `seoLimiter`(10분 800) 밖에 단다 — 가장 많이 열리는 홈이 상세의 주입 몫을 먹지 않게) · 대표 주소는 경로만(`?scope=`·`?tab=` 은 뗀다).
       화면(SPA)은 `document.title` 을 바꾸지 않으므로 처음 HTML 의 제목이 곧 검색 제목이다. index.html 기본 제목 = 홈 제목(테스트가 대조) · **한글 '아트링크'를 빼지 말 것**(예전엔 'ArtLink' 뿐).
+    - **링크 모음 `/links` 도 `PAGE_META`·첫 HTML 본문(`LISTS`)에 있다**(2026-12-27, admin.md 규칙 102) — 관리자가 고친 목록. 주소는 저장할 때 https·사이트 안 경로만 받는다.
     - **약관 둘(`/terms`·`/privacy`)도 `PAGE_META` 에 있다**(2026-12-14) — 서치 콘솔이 '리디렉션 페이지'·'대표 주소 없는 사본'으로 잡았다.
       ①`frontend/public/terms/`(약관 원문 txt 폴더) 때문에 정적 서버가 `/terms` 를 `/terms/` 로 301 했다 → `express.static({ redirect: false })`.
       ②약관에 canonical 이 없어 `/privacy` 와 `/privacy/` 가 둘 다 200 사본이었다 → 제목·canonical 주입(끝 `/` 는 떼고 대표 주소를 적는다).
