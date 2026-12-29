@@ -15,6 +15,7 @@ import { kstDay } from '../lib/visitStats';
 import { NOT_GUEST } from '../lib/guestArtists';
 import { linkItemsSchema, readLinkItems, saveLinkItems } from '../lib/linkPage';
 import { forgetListBody } from '../lib/seoBody';
+import { columnRulesChanged } from '../lib/searchNotify';
 
 const router = Router();
 
@@ -620,6 +621,7 @@ router.put('/dev-settings', authenticate, authorize('ADMIN'), async (req, res, n
     } else if (columnMembersOnly === false) {
       await setSetting(MEMBERS_ONLY_TAB, null);
     }
+    if (columnMembersOnly !== undefined) columnRulesChanged();   // 기억해 둔 RSS·첫 HTML 에 전문이 남아 있지 않게
     if (allowAcceptedRevert !== undefined) await setSettingBool(ALLOW_ACCEPTED_REVERT, allowAcceptedRevert);
     res.json(await devSettings());
   } catch (error) { next(error); }

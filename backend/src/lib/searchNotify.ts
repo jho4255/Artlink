@@ -14,7 +14,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { indexNowEnabled, queueIndexNow } from './indexNow';
 import { activeColumnTab } from './postPreview';
-import { forgetSeo, publicExhibitionWhere } from './seoMeta';
+import { clearSeoCache, forgetSeo, publicExhibitionWhere } from './seoMeta';
 import { clearFeeds } from './seoFeedCache';
 
 /** 검색엔진에 알리고 RSS 에 싣는 '칼럼' — 칼럼 탭(숨기지 않은)의 실명 글. 칼럼 탭이 없으면 null */
@@ -67,4 +67,13 @@ export function postRemoved(id: number, was: { categoryId: number | null; anonym
     const tab = await activeColumnTab();
     if (tab && was.categoryId === tab.id && !was.anonymous) queueIndexNow([`/community/${id}`]);
   });
+}
+
+/**
+ * 글 여럿의 공개 범위가 한꺼번에 바뀌었다 — [칼럼 회원만 읽기] 스위치, 탭 고치기(숨기기·이름)·지우기.
+ * ⚠️ 부르지 않으면 회원만 읽게 바꾼 뒤에도 기억해 둔 RSS 가 전문을 10분까지, 첫 HTML 이 1분까지 내보낸다. 네이버에는 알리지 않는다(글은 그대로다).
+ */
+export function columnRulesChanged(): void {
+  clearSeoCache();
+  clearFeeds();
 }

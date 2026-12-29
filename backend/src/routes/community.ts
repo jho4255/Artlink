@@ -50,7 +50,7 @@ import {
 } from '../lib/postSeries';
 import { isBotUserAgent } from '../lib/bot';
 import { postStamp } from '../lib/contentDate';
-import { postChanged, postRemoved } from '../lib/searchNotify';
+import { columnRulesChanged, postChanged, postRemoved } from '../lib/searchNotify';
 
 const router = Router();
 
@@ -429,6 +429,7 @@ router.patch('/categories/:id', authenticate, authorize('ADMIN'), validate(categ
     if (typeof req.body.allowAnonymous === 'boolean') data.allowAnonymous = req.body.allowAnonymous;
     if (req.body.description !== undefined) data.description = req.body.description || null;
     const c = await prisma.postCategory.update({ where: { id }, data });
+    columnRulesChanged();
     res.json(serializeTab(c));
   } catch (e) { next(e); }
 });
@@ -448,6 +449,7 @@ router.delete('/categories/:id', authenticate, authorize('ADMIN'), async (req, r
       await tx.postCategory.delete({ where: { id } });
       return { moved: m.count, to };
     });
+    columnRulesChanged();
     res.json({ ok: true, moved, movedTo: { id: to.id, name: to.name } });
   } catch (e) { next(e); }
 });

@@ -417,7 +417,7 @@ async function fetchSeoFields(kind: SeoKind, id: SeoId, work: number | null = nu
 // 없는 id(null)도 캐시한다 — /exhibitions/1..9999 식 열거로 DB를 때리지 못하게.
 const cache = new Map<string, { value: SeoFields | null; exp: number }>();
 
-/** 테스트 전용 — 케이스 간 캐시 격리 */
+/** 전부 버린다 — 여러 글의 공개 범위가 한꺼번에 바뀔 때(`lib/searchNotify.ts columnRulesChanged`) · 테스트의 케이스 간 격리 */
 export function clearSeoCache(): void {
   cache.clear();
   cacheChars = 0;

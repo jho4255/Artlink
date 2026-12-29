@@ -351,6 +351,23 @@ describe('⑤ RSS', () => {
     expect(xml).toContain('모집 인원 0명');
   });
 
+  it('★★ [회원만 읽기]를 켜거나 탭을 숨기면 기억해 둔 전문이 더 나가지 않는다 — RSS 와 글의 첫 HTML 모두 바로', async () => {
+    const column = await tab('칼럼');
+    const id = await write(column, { title: '긴 칼럼', doc: { type: 'doc', content: ['하나', '둘', '셋', '넷', '숨길 다섯', '숨길 여섯', '숨길 일곱', '숨길 여덟'].map(p) } });
+    // 본문만 본다 — 공유 미리보기의 한 줄 요약(description)은 회원만 읽기에서도 그대로 둔다(규칙 95)
+    const html = async () => (await page(`/community/${id}`)).text.split('id="seo-body"')[1] ?? '';
+    const feed = async () => String((await rss()).body);
+    for (const get of [feed, html]) expect(await get()).toContain('숨길 여덟');       // 아직 누구나 읽는다 — 여기서 기억한다
+    expect((await request.put('/api/admin/dev-settings').set(admin).send({ columnMembersOnly: true })).status).toBe(200);
+    for (const get of [feed, html]) { const out = await get(); expect(out).toContain('긴 칼럼'); expect(out).not.toContain('숨길 여덟'); }
+    expect((await request.patch(`/api/community/categories/${column}`).set(admin).send({ active: false })).status).toBe(200);
+    expect(await feed()).not.toContain('긴 칼럼');
+    expect((await request.patch(`/api/community/categories/${column}`).set(admin).send({ active: true })).status).toBe(200);
+    expect(await feed()).toContain('긴 칼럼');
+    expect((await request.delete(`/api/community/categories/${column}`).set(admin)).status).toBe(200);
+    expect(await feed()).not.toContain('긴 칼럼');
+  });
+
   it('★ XML 이 깨지지 않는다 — 제어 문자·짝 잃은 서로게이트는 지우고 이모지는 남긴다 · DB 가 실패하면 빈 RSS 대신 503', async () => {
     const id = await hosted('정상');
     await testPrisma.exhibition.update({ where: { id }, data: { description: 'a\u0008b\u001fc 🎨 끝' } });
