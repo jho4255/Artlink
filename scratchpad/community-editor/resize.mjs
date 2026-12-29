@@ -1,0 +1,66 @@
+// 커뮤니티 글 사진 크기(규칙 80, 2026-12-29) — 끌기·되돌리기·Esc·붙는 자리·올린 글·휴대폰 막대. 로컬 데모 DB 전용(글을 올린다, id 1 로 쓴다)
+// 사용: JWT_SECRET=<backend/.env 의 값> PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 node scratchpad/community-editor/resize.mjs <chromium|webkit> (화면 5173 · 서버 4000)
+import os from 'node:os';
+import path from 'node:path'; import fs from 'node:fs'; import { createRequire } from 'node:module';
+const req = createRequire(path.resolve('/home/jho4255/ArtLink/e2e/x.js')); const pw = req('@playwright/test'); const sharp = createRequire('/home/jho4255/ArtLink/backend/x.js')('sharp');
+const ENG = process.argv[2] || 'chromium', S = fs.mkdtempSync(path.join(os.tmpdir(), 'resize-')), B = 'http://localhost:5173';
+const token = createRequire('/home/jho4255/ArtLink/backend/x.js')('jsonwebtoken').sign({ userId: 1, id: 1, role: 'ARTIST' }, process.env.JWT_SECRET);
+const user = { id: 1, name: 'Artist 1', email: 'artist1@artlink.com', role: 'ARTIST' };
+const img = async (name, w, h, a, b) => { const p = `${S}/${ENG}-${name}.jpg`; await sharp(Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="50%" cy="42%" r="${w / 4}" fill="#fff" opacity=".55"/></svg>`)).jpeg().toFile(p); return p; };
+const tall = await img('tall', 1500, 2000, '#355c7d', '#c06c84'), a = await img('a', 1500, 2000, '#99b898', '#2a363b'), b = await img('b', 2000, 1500, '#e8a87c', '#41b3a3');
+const br = await pw[ENG].launch(ENG === 'webkit' ? { executablePath: process.env.HOME + '/.cache/wk-deps/run.sh' } : {}); const out = []; const t0 = Date.now(); const ok = (n, c, i = '') => { console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(5), c ? '✓' : '✗', n, i); out.push(`${c ? '✓' : '✗'} ${n}${i ? ' — ' + i : ''}`); if (!c) process.exitCode = 1; };
+const ctxOf = async (vp, mobile) => { const c = await br.newContext({ baseURL: B, viewport: vp, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 }); await c.addInitScript(([v]) => { localStorage.setItem('artlink-auth', v); localStorage.setItem('artlink-homepage-nudge-snooze', JSON.stringify({ 1: 8.64e15 })); }, [JSON.stringify({ state: { token, user, isAuthenticated: true }, version: 0 })]); const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => ok('화면 오류 없음', false, String(e).slice(0, 200))); return { c, p }; };
+const rect = (p, sel) => p.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: Math.round(r.width), h: Math.round(r.height), cx: r.x + r.width / 2 }; });
+const near = (x, y, t = 2) => Math.abs(x - y) <= t;
+const { c, p } = await ctxOf({ width: 1440, height: 900 }, false);
+await p.goto('/community/write'); await p.locator('.ProseMirror').waitFor({ timeout: 30000 });
+await p.locator('#post-title').fill(`크기 ${ENG}`); await p.locator('.ProseMirror').click(); await p.keyboard.type('첫 문단입니다.'); await p.keyboard.press('Enter');
+const add = async (files, mode) => { const ch = p.waitForEvent('filechooser'); await p.locator('[data-post-editor]').getByRole('button', { name: /^사진/ }).first().click(); await (await ch).setFiles(files); if (mode) await p.getByRole('button', { name: new RegExp(mode) }).or(p.getByText(mode)).first().click(); };
+await add([tall]);
+await p.locator('.post-figure img[src*="/uploads/"]').waitFor({ timeout: 12000 }).catch(async (e) => { await p.screenshot({ path: `${S}/${ENG}-stuck.png` }); console.log(await p.locator('.ProseMirror').innerHTML()); throw e; });
+await p.getByText('쓰던 글이').waitFor({ state: 'hidden' });   // 첫 자동 저장 때 사라지며 57px 밀린다 — 끄는 도중이면 손잡이를 놓친다
+const F = '.ProseMirror .post-figure .post-media-box', H = '.post-resize.right';
+await p.locator('.ProseMirror .post-figure-frame').click(); await p.locator(H).waitFor();
+let r = await rect(p, F); ok('처음은 본문 폭', near(r.w, 680), `${r.w}×${r.h}`);
+const cx0 = r.cx;
+const dragTo = async (sel, dx, { esc = false, hold } = {}) => { const h = await p.locator(sel + ' > span').first().boundingBox(); const x = h.x + h.width / 2, y = Math.min(860, Math.max(80, h.y + h.height / 2)); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y, { steps: 5 }); await p.mouse.move(x + dx, y, { steps: 5 }); const mid = { ...(await rect(p, F)), badge: await p.locator('.post-resize-badge').textContent().catch(() => null) }; if (hold) await p.screenshot({ path: `${S}/${ENG}-${hold}.png` }); if (esc) await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(150); return mid; };
+await p.locator(F).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+let m = await dragTo(H, -272, { hold: 'dragging' }); r = await rect(p, F);
+ok('오른쪽 손잡이를 272px 안으로 → 272px 줄어든다(끄는 중·놓은 뒤 같다)', near(m.w, 408) && near(r.w, 408), `끄는 중 ${m.w} "${m.badge}" → ${r.w}×${r.h}`);
+ok('비율 그대로 · 가운데 그대로', near(r.w / r.h, 0.75, 0.01) && near(r.cx, cx0, 1.5));
+ok('고른 채로 남는다', await p.locator(H).count() === 1);
+await p.keyboard.press('Control+z'); await p.waitForTimeout(200); r = await rect(p, F); ok('되돌리기 한 번에 본문 폭', near(r.w, 680), String(r.w));
+await p.keyboard.press('Control+Shift+z'); await p.waitForTimeout(200); r = await rect(p, F); ok('다시 실행', near(r.w, 408), String(r.w));
+if (!await p.locator(H).count()) await p.locator('.ProseMirror .post-figure-frame').click();
+m = await dragTo('.post-resize.left', -200, { esc: true }); r = await rect(p, F); ok('끌다가 Esc → 그대로', near(m.w, 608, 4) && near(r.w, 408), `${m.w} → ${r.w}`);
+await dragTo(H, 268); r = await rect(p, F); ok('본문 폭 근처(676)에서 놓으면 본문 폭에 붙는다', near(r.w, 680, 0.5) && await p.getByRole('radio', { name: '본문 폭' }).getAttribute('aria-checked') === 'true', String(r.w));
+await dragTo('.post-resize.left', -120); r = await rect(p, F); ok('본문 폭보다 크게도(800)', near(r.w, 800, 4), String(r.w));
+await dragTo(H, 320); r = await rect(p, F); ok('끝까지 끌면 [넓게]', near(r.w, 1040) && await p.getByRole('radio', { name: '넓게' }).getAttribute('aria-checked') === 'true', String(r.w)); await dragTo(H, -900); r = await rect(p, F); ok('아주 작게 끌어도 160 에서 멈춘다', near(r.w, 160), String(r.w)); await p.screenshot({ path: `${S}/${ENG}-min.png` });
+await p.getByRole('radio', { name: '넓게' }).click(); r = await rect(p, F); ok('[넓게] = 올린 글과 같은 1040', near(r.w, 1040), String(r.w));
+await p.getByRole('radio', { name: '본문 폭' }).click(); r = await rect(p, F); ok('[본문 폭]으로 돌아온다(옛 폭이 남지 않는다)', near(r.w, 680), String(r.w));
+await p.locator(H).focus(); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft'); r = await rect(p, F); ok('키보드 ← 두 번 = 4% 작게', near(r.w, 653), String(r.w));
+await p.locator('.ProseMirror .post-figure-frame').click(); await dragTo(H, -245); r = await rect(p, F); ok('다시 408', near(r.w, 408), String(r.w));
+await p.locator('.post-caption-edit input').first().fill('좁은 사진 아래의 설명은 사진 폭보다 길어도 한 줄로 놓인다 — 1500 × 2000, 캔버스에 유채'); await p.screenshot({ path: `${S}/${ENG}-editor.png` });
+// 모음
+await p.locator('.ProseMirror > p').last().click(); await add([a, b], '모아 놓기'); const dlg = p.getByRole('dialog'); if (await dlg.count()) await dlg.getByRole('button', { name: /넣기|확인/ }).last().click().catch(() => {});
+await p.waitForFunction(() => document.querySelectorAll('.ProseMirror .post-gallery img[src*="/uploads/"]').length === 2, null, { timeout: 30000 });
+const G = '.ProseMirror .post-gallery .post-media-box'; await p.locator('.ProseMirror .post-gallery-cell').first().click(); await p.locator('.post-gallery .post-resize.right').waitFor(); await p.locator(G).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+await dragTo('.post-gallery .post-resize.right', -180); r = await rect(p, G); ok('모음도 줄어든다(500)', near(r.w, 500, 4), `${r.w}×${r.h}`);
+await dragTo('.post-gallery .post-resize.right', -400); r = await rect(p, G); ok('모음은 320 까지', near(r.w, 320), String(r.w));
+await dragTo('.post-gallery .post-resize.right', 180); r = await rect(p, G); await p.screenshot({ path: `${S}/${ENG}-gallery.png` });
+await p.getByRole('button', { name: '등록', exact: true }).click(); const cov = p.getByRole('dialog', { name: '대표 사진' }); await cov.waitFor(); await cov.getByRole('button', { name: '등록' }).click();
+await p.waitForURL(/\/community\/\d+$/, { timeout: 20000 }); const url = new URL(p.url()).pathname; await p.locator('[data-post-body] .post-figure img').waitFor();
+let f = await rect(p, '[data-post-body] .post-figure-frame'), g = await rect(p, '[data-post-body] .post-gallery-rows'), cap = await rect(p, '[data-post-body] figcaption');
+ok('읽는 화면 PC = 편집기에서 본 크기', near(f.w, 408) && near(g.w, 500, 4), `사진 ${f.w}×${f.h} · 모음 ${g.w}×${g.h}`); ok('설명은 한 줄', cap.h < 30, `${cap.w}×${cap.h}`);
+ok('받는 사진 크기(sizes)', (await p.locator('[data-post-body] .post-figure img').getAttribute('sizes')).includes('408px'), await p.locator('[data-post-body] .post-figure img').evaluate((e) => e.currentSrc.replace(/.*uploads/, '')));
+await p.locator('[data-post-body] .post-figure').scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await p.screenshot({ path: `${S}/${ENG}-read-pc.png` });
+const ph = await ctxOf({ width: 390, height: 800 }, ENG !== 'firefox'); const q = ph.p; await q.goto(url); await q.locator('[data-post-body] .post-figure img').waitFor();
+f = await rect(q, '[data-post-body] .post-figure-frame'); g = await rect(q, '[data-post-body] .post-gallery-rows'); ok('휴대폰은 화면 폭', near(f.w, 350) && near(g.w, 350), `${f.w}×${f.h} · ${g.w}×${g.h}`); ok('가로로 안 밀린다', await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+// 휴대폰에서 고치기 — 크기 막대
+await q.goto(url + '/edit'); await q.locator('.ProseMirror .post-figure img').waitFor({ timeout: 30000 }); await q.locator('.ProseMirror .post-figure-frame').tap();
+const sl = q.getByRole('slider', { name: '사진 크기 조절' }); await sl.waitFor(); ok('휴대폰엔 손잡이 대신 막대 · 지금 값', await q.locator('.post-resize').count() === 0 && await sl.getAttribute('aria-valuetext') === '60%', await sl.inputValue()); await q.waitForTimeout(300); await q.screenshot({ path: `${S}/${ENG}-phone.png` });
+await sl.fill('35'); await q.waitForTimeout(200); f = await rect(q, F); ok('막대 35% → 휴대폰에서도 238', near(f.w, 238), String(f.w)); await q.screenshot({ path: `${S}/${ENG}-phone-250.png` });
+await q.getByRole('radio', { name: '화면 폭' }).tap(); f = await rect(q, F); ok('[화면 폭] → 화면 끝까지', near(f.w, 390), String(f.w));
+await sl.fill('75'); await q.getByRole('button', { name: '수정 완료' }).tap(); const cov2 = q.getByRole('dialog', { name: '대표 사진' }); await cov2.waitFor(); await cov2.getByRole('button', { name: '수정 완료' }).tap(); await q.waitForURL(/\/community\/\d+$/);
+await p.goto(url); await p.locator('[data-post-body] .post-figure img').waitFor(); f = await rect(p, '[data-post-body] .post-figure-frame'); ok('휴대폰에서 고친 크기가 PC 에 그대로', near(f.w, 510), String(f.w));
+await br.close(); console.log(ENG, out.length + '개 끝 — 화면은', S);

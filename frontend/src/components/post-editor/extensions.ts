@@ -10,6 +10,7 @@ import YoutubeView from './nodes/YoutubeView';
 import VideoView from './nodes/VideoView';
 import PollView from './nodes/PollView';
 import { safeLinkHref } from '@/lib/postDoc';
+import { mediaBox } from '@/lib/postLayout';
 
 /**
  * 커뮤니티 글 편집기의 스키마 (2026-11-13) — 노드·마크 이름과 속성은 `lib/postDoc.ts`(= 서버 허용 목록)와 같다.
@@ -27,7 +28,11 @@ const stopInsideControls = ({ event }: { event: Event }) => {
 const atomViewOptions = (cls: (node: PMNode) => string) => ({
   stopEvent: stopInsideControls,
   ignoreMutation: () => true,
-  attrs: ({ node }: { node: PMNode }) => ({ class: cls(node), 'data-size': String(node.attrs.size ?? 'text') }),
+  attrs: ({ node }: { node: PMNode }) => ({
+    class: cls(node), 'data-size': String(node.attrs.size ?? 'text'),
+    // ⚠️ 폭을 안 정했을 때도 빈 값으로 싣는다 — 빠진 키는 지워지지 않아(ReactRenderer.updateAttributes) [본문 폭]으로 되돌려도 옛 폭이 남는다
+    style: node.attrs.displayWidth ? `--media-w: ${Number(node.attrs.displayWidth)}px` : '',
+  }),
 });
 
 /** JSON 으로 속성을 실어 나르는 붙여넣기용 HTML — 같은 편집기 안의 복사·붙여넣기에서 속성이 살아남게 */
@@ -49,6 +54,8 @@ export const Figure = Node.create({
       alt: { default: '' },
       caption: { default: '' },
       size: { default: 'text' },
+      // 직접 정한 폭(px) — 없으면 size 의 세 가지(lib/postLayout.ts mediaBox)
+      displayWidth: { default: null },
       large: { default: false },
       // 화면 전용 — 올리는 중(또는 바꾸는 중)인 사진. 저장할 때 뺀다(lib/postDoc.ts savableDoc)
       uploadId: { default: null },
@@ -63,7 +70,7 @@ export const Figure = Node.create({
       ['figcaption', {}, node.attrs.caption ?? '']];
   },
   addNodeView() {
-    return ReactNodeViewRenderer(FigureView, atomViewOptions((n) => `post-block post-figure size-${n.attrs.size ?? 'text'}`));
+    return ReactNodeViewRenderer(FigureView, atomViewOptions((n) => `post-block post-figure ${mediaBox(n.attrs).className}`));
   },
 });
 
@@ -79,6 +86,8 @@ export const Gallery = Node.create({
       items: { default: [] },
       caption: { default: '' },
       size: { default: 'text' },
+      // 직접 정한 폭(px) — 없으면 size 의 세 가지(lib/postLayout.ts mediaBox)
+      displayWidth: { default: null },
     };
   },
   parseHTML() {
@@ -91,7 +100,7 @@ export const Gallery = Node.create({
       ['figcaption', {}, node.attrs.caption ?? '']];
   },
   addNodeView() {
-    return ReactNodeViewRenderer(GalleryView, atomViewOptions((n) => `post-block post-gallery size-${n.attrs.size ?? 'text'}`));
+    return ReactNodeViewRenderer(GalleryView, atomViewOptions((n) => `post-block post-gallery ${mediaBox(n.attrs).className}`));
   },
 });
 

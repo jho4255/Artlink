@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import PostImage from './PostImage';
 import PostGalleryLayout from './PostGalleryLayout';
@@ -6,7 +6,7 @@ import { YoutubeFacade } from './PostYoutube';
 import PostVideo from './PostVideo';
 import PostPoll from './PostPoll';
 import type { PollView } from '@/lib/postPoll';
-import { imageRatio } from '@/lib/postLayout';
+import { imageRatio, mediaBox } from '@/lib/postLayout';
 import { resolveSiteLink } from '@/lib/siteLink';
 import {
   safeLinkHref, collectPostImages, type FigureAttrs, type GalleryAttrs, type PollAttrs, type PostDoc, type PostImageAttrs, type PostImageRef, type PostMark,
@@ -20,6 +20,9 @@ import {
  * 클래스(`post-body`·`post-figure` …)는 편집기와 같다 — index.css 한 곳이 두 화면을 같이 칠한다(쓰는 모양 = 보이는 모양).
  */
 export type PostBodyImage = PostImageRef;
+
+/** 직접 정한 폭 — index.css `.has-width` 가 읽는다 */
+const mediaStyle = (width: string | null) => (width ? ({ '--media-w': width } as CSSProperties) : undefined);
 
 export default function PostBody({ doc, onOpenImage, poll, className = '' }: {
   doc: PostDoc;
@@ -61,10 +64,11 @@ export default function PostBody({ doc, onOpenImage, poll, className = '' }: {
         const f = a as unknown as FigureAttrs;
         if (!f.src) return null;
         const size = f.size ?? 'text';
+        const box = mediaBox(f);
         const click = open(f.src);
-        const img = <PostImage attrs={f} size={size} alt={f.alt || f.caption || ''} priority={priority(f.src)} />;
+        const img = <PostImage attrs={f} size={size} displayWidth={f.displayWidth} alt={f.alt || f.caption || ''} priority={priority(f.src)} />;
         return (
-          <figure key={key} className={`post-block post-figure size-${size}`} data-size={size}>
+          <figure key={key} className={`post-block post-figure ${box.className}`} data-size={size} style={mediaStyle(box.width)}>
             <div className="post-figure-frame" style={{ aspectRatio: String(imageRatio(f)) }}>
               {click ? <button type="button" className="post-zoom" onClick={click} aria-label="사진 크게 보기">{img}</button> : img}
             </div>
@@ -77,14 +81,15 @@ export default function PostBody({ doc, onOpenImage, poll, className = '' }: {
         const items = (g.items ?? []).filter((i): i is PostImageAttrs & { src: string } => !!i.src);
         if (items.length === 0) return null;
         const size = g.size ?? 'text';
+        const box = mediaBox(g);
         return (
-          <figure key={key} className={`post-block post-gallery size-${size}`} data-size={size}>
+          <figure key={key} className={`post-block post-gallery ${box.className}`} data-size={size} style={mediaStyle(box.width)}>
             <PostGalleryLayout
               items={items}
               layout={g.layout ?? 'row'}
               label={g.caption || '사진 모음'}
               renderCell={(it, i, columns) => {
-                const img = <PostImage attrs={it} size={size} columns={columns} alt={it.alt || `${g.caption || '사진'} ${i + 1}`} priority={priority(it.src)} className="object-cover" />;
+                const img = <PostImage attrs={it} size={size} displayWidth={g.displayWidth} columns={columns} alt={it.alt || `${g.caption || '사진'} ${i + 1}`} priority={priority(it.src)} className="object-cover" />;
                 const click = open(it.src);
                 return click ? <button type="button" className="post-zoom" onClick={click} aria-label={`사진 ${i + 1} 크게 보기`}>{img}</button> : img;
               }}

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { test, expect, request as pwRequest, type Page } from '@playwright/test';
-import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng, pasteClipboard, WORD_CLIPBOARD } from '../lib/helpers';
+import { openAs, statePath, tokenFor, userIds, authHeader, realUploadPath, solidPng, pasteClipboard, WORD_CLIPBOARD } from '../lib/helpers';
 
 /**
  * 커뮤니티 블로그형 글쓰기 (2026-11-13, 규칙 80) — 눌러서 무슨 일이 나는가.
@@ -14,6 +14,7 @@ import { openAs, tokenFor, userIds, authHeader, realUploadPath, solidPng, pasteC
  *  G 답글: 한 단계로 붙고 알림은 그 댓글로(?comment=) · 답글이 달린 댓글을 지우면 자리만 남는다 · 이름을 누르면 프로필 카드
  *  H 목록 페이지 번호: 20개를 넘으면 2쪽 · 주소 ?page=2 · 뒤로 가기
  *  I 붙여넣기(2026-12-06 신고): Word·한글에서 복사한 글(글 + 그 부분을 찍은 그림)은 글로 · 그림만 복사하면 사진으로
+ *  J 사진 크기(2026-12-29): PC 는 양옆 손잡이를 끌어, 휴대폰은 크기 막대로 — 올린 글도 같은 크기 · 휴대폰에서는 화면 폭까지만
  * 기본 화면은 휴대폰 크기(playwright.config 375px) — 편집기의 아래 도구 막대 경로를 탄다.
  */
 const API = 'http://localhost:4000/api';
@@ -441,5 +442,79 @@ test.describe('I 붙여넣기', () => {
     await expect(editorBody(page).locator('img').first()).toBeVisible({ timeout: 20000 });
     await ctx.close();
     await dropDrafts('artist2');
+  });
+});
+
+test.describe('J 사진 크기', () => {
+  test('★ PC 에서 손잡이로 줄인 크기가 올린 글에 그대로 · 되돌리기 한 번 · 휴대폰에서는 화면 폭, 고치기는 막대로', async ({ browser }) => {
+    test.setTimeout(120_000);
+    await dropDrafts('artist2');
+    const pc = await browser.newContext({ storageState: statePath('artist2'), viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+    const page = await pc.newPage();
+    const width = (p: Page, sel: string) => p.locator(sel).first().evaluate((e) => Math.round(e.getBoundingClientRect().width));
+    const FRAME = '[data-post-editor] .post-figure-frame';
+    const READ = '[data-post-body] .post-figure-frame';
+    await page.goto('/community/write');
+    await editorBody(page).waitFor({ timeout: 20000 });
+    await page.locator('#post-title').fill(`크기 ${Date.now()}`);
+    await editorBody(page).click();
+    await page.keyboard.type('사진이 있는 글');
+    await page.keyboard.press('Enter');
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-post-editor]').getByRole('button', { name: '사진', exact: false }).first().click();
+    await (await chooser).setFiles({ name: 'tall.png', mimeType: 'image/png', buffer: solidPng(900, 1200, [90, 110, 150]) });
+    await expect(page.locator(`${FRAME} img[src*="/uploads/"]`)).toBeVisible({ timeout: 20000 });
+    await page.locator(FRAME).click();
+    const knob = page.locator('.post-resize.right > span');
+    await expect(knob).toBeVisible();
+    expect(await width(page, FRAME)).toBe(680);
+    // 도구 막대·손잡이는 사진이 화면보다 길어도 보이는 자리에 있다
+    await page.locator('[data-editor-scroll]').evaluate((e) => e.scrollBy(0, 400));
+    await expect(page.getByRole('radio', { name: '넓게' })).toBeInViewport();
+    await expect(knob).toBeInViewport();
+
+    const drag = async (dx: number) => {
+      const b = (await knob.boundingBox())!;
+      const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 6 });
+      await page.mouse.up();
+    };
+    await drag(-272);   // 손이 움직인 만큼만 준다(1:1)
+    await expect.poll(() => width(page, FRAME)).toBe(408);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => width(page, FRAME)).toBe(680);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => width(page, FRAME)).toBe(408);
+    await page.getByRole('button', { name: '등록', exact: true }).click();
+    await page.waitForURL(/\/community\/\d+$/, { timeout: 20000 });
+    const url = new URL(page.url()).pathname;
+    await expect.poll(() => width(page, READ)).toBe(408);
+    const box = (await page.locator(READ).boundingBox())!;
+    expect(box.width / box.height).toBeCloseTo(0.75, 2);
+
+    // 휴대폰 — 읽을 때는 화면 폭 · 고칠 때는 막대
+    const phone = await openAs(browser, 'artist2');
+    await phone.page.goto(url);
+    const column = await phone.page.evaluate(() => window.innerWidth - 40);   // 양옆 여백 20 씩 — 408 보다 좁다
+    expect(column).toBeLessThan(408);
+    await expect.poll(() => width(phone.page, READ)).toBe(column);
+    await phone.page.goto(`${url}/edit`);
+    await expect(phone.page.locator(`${FRAME} img`)).toBeVisible({ timeout: 20000 });
+    await phone.page.locator(FRAME).click();
+    const slider = phone.page.getByRole('slider', { name: '사진 크기 조절' });
+    await expect(slider).toHaveAttribute('aria-valuetext', '60%');
+    await slider.fill('35');
+    await expect.poll(() => width(phone.page, FRAME)).toBe(238);
+    await phone.page.getByRole('button', { name: '수정 완료' }).click();
+    await phone.page.waitForURL(new RegExp(`${url}$`), { timeout: 20000 });
+    await phone.ctx.close();
+    await page.goto(url);
+    await expect.poll(() => width(page, READ)).toBe(238);
+    await pc.close();
+    const c = await api();
+    await c.delete(`${API}/community/${url.split('/').pop()}`, { headers: authHeader(tokenFor('artist2')) });
+    await c.dispose();
   });
 });

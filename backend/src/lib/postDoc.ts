@@ -36,6 +36,8 @@ export const POST_MARKS = ['bold', 'italic', 'underline', 'strike', 'highlight',
 
 export const FIGURE_SIZES = ['text', 'wide', 'full'] as const;
 export const GALLERY_LAYOUTS = ['row', 'grid', 'slide'] as const;
+/** 직접 정한 사진 크기(`displayWidth`, PC 에서의 폭 px, 2026-12-29) — 사진 160 · 모음 320 부터 '넓게'(1040)까지. 정하지 않았으면 `size` 의 세 가지 */
+export const MEDIA_WIDTH = { figureMin: 160, galleryMin: 320, text: 680, max: 1040 } as const;
 export const QUOTE_VARIANTS = ['line', 'pull'] as const;
 export const CALLOUT_TONES = ['tip', 'note'] as const;
 
@@ -184,6 +186,15 @@ function pushImage(ctx: Ctx, src: string): void {
   if (!ctx.images.includes(src)) ctx.images.push(src);
 }
 
+/**
+ * 크기 — 직접 정한 폭이 있으면 그것이 이긴다(`size` 는 본문 폭으로 맞춰 둔다 — 이 값을 모르는 옛 화면은 본문 폭으로 그린다).
+ * ⚠️ 정하지 않았으면 `displayWidth` 를 **아예 싣지 않는다** — null 로 실으면 크기를 안 건드린 옛 글도 다시 올릴 때 '내용이 바뀐 글'이 된다(규칙 101 `postStamp`).
+ */
+function mediaSize(a: Record<string, unknown>, min: number): { size: (typeof FIGURE_SIZES)[number]; displayWidth?: number } {
+  const displayWidth = typeof a.displayWidth === 'number' ? clampInt(a.displayWidth, min, MEDIA_WIDTH.max) : null;
+  return displayWidth === null ? { size: oneOf(a.size, FIGURE_SIZES, 'text') } : { size: 'text', displayWidth };
+}
+
 function sanitizeFigure(n: Record<string, unknown>, ctx: Ctx): PostNode | null {
   const a = isObj(n.attrs) ? n.attrs : {};
   const src = imageSrc(a.src, ctx);
@@ -198,7 +209,7 @@ function sanitizeFigure(n: Record<string, unknown>, ctx: Ctx): PostNode | null {
       height: clampInt(a.height, 1, 30000),
       alt: cleanStr(a.alt, POST_DOC_LIMITS.altChars),
       caption: cleanStr(a.caption, POST_DOC_LIMITS.captionChars),
-      size: oneOf(a.size, FIGURE_SIZES, 'text'),
+      ...mediaSize(a, MEDIA_WIDTH.figureMin),
       // large(t1280 있음)는 서버가 사진 기록을 보고 다시 정한다(applyAssetInfo) — 받은 값은 믿지 않는다
       large: false,
     },
@@ -226,13 +237,13 @@ function sanitizeGallery(n: Record<string, unknown>, ctx: Ctx): PostNode | null 
   if (items.length === 0) return null;
   ctx.media += items.length;
   const caption = cleanStr(a.caption, POST_DOC_LIMITS.captionChars);
-  const size = oneOf(a.size, FIGURE_SIZES, 'text');
+  const size = mediaSize(a, MEDIA_WIDTH.galleryMin);
   // 한 장만 남은 모음은 그냥 사진이다(편집 중에 빼다 보면 생긴다) — 말없이 바꿔도 잃는 게 없다
   if (items.length === 1) {
     const it = items[0]!;
-    return { type: 'figure', attrs: { src: it.src, width: it.width, height: it.height, alt: it.alt, caption, size, large: false } };
+    return { type: 'figure', attrs: { src: it.src, width: it.width, height: it.height, alt: it.alt, caption, ...size, large: false } };
   }
-  return { type: 'gallery', attrs: { layout: oneOf(a.layout, GALLERY_LAYOUTS, 'row'), items, caption, size } };
+  return { type: 'gallery', attrs: { layout: oneOf(a.layout, GALLERY_LAYOUTS, 'row'), items, caption, ...size } };
 }
 
 /** 동영상 파일 — 우리 저장소 + 동영상 확장자만(사진 주소를 동영상 칸에 넣지 못하게) */

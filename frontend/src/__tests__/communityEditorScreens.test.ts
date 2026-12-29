@@ -241,3 +241,30 @@ describe('\'탭 없음\'은 없다 — 안 고른 글은 기본 탭(자유게시
     expect(route).not.toContain('movedToUncategorized');
   });
 });
+
+describe('사진 크기 직접 정하기 (2026-12-29)', () => {
+  it('★ 편집기와 읽는 화면이 같은 함수(mediaBox)로 폭을 준다 — 끌어서 맞춘 크기 = 올린 크기', () => {
+    expect(code('components/post/PostBody.tsx').match(/mediaBox\(/g)).toHaveLength(2);
+    const ext = code('components/post-editor/extensions.ts');
+    expect(ext.match(/displayWidth: \{ default: null \}/g)).toHaveLength(2);
+    expect(ext.match(/mediaBox\(n\.attrs\)/g)).toHaveLength(2);
+    expect(ext).toMatch(/style: node\.attrs\.displayWidth \? .* : ''/);   // 빈 값도 실어야 [본문 폭]으로 돌아온다
+    // 편집기의 글 칸 = 글 화면의 '넓게'(1040) + 양옆 48
+    expect(code('components/post-editor/PostEditor.tsx').match(/max-w-\[1136px\]/g)).toHaveLength(2);
+  });
+
+  it('손잡이는 마우스 화면, 막대는 휴대폰 · 둘 다 같은 규칙(pickMediaWidth)으로 저장한다 · 끄는 동안은 문서에 적지 않는다', () => {
+    const box = code('components/post-editor/nodes/ResizeBox.tsx');
+    expect(box).toContain('editor.isEditable && selected && fine');
+    expect(box).toContain('pickMediaWidth(');
+    expect(box.slice(box.indexOf('const move ='), box.indexOf('const up ='))).not.toContain('commit(');
+    const tools = code('components/post-editor/PhotoTools.tsx');
+    expect(tools).toContain('sizeControl && !compact');
+    expect(tools).toContain('pickMediaWidth(');
+    for (const v of ['nodes/FigureView.tsx', 'nodes/GalleryView.tsx']) expect(code(`components/post-editor/${v}`)).toContain('<ResizeBox ');
+  });
+
+  it('모음 줄은 위로 맞춘다 — 기본값(stretch)이면 사파리가 폭이 바뀐 뒤에도 옛 높이로 둬 사진이 잘린다', () => {
+    expect(read('index.css')).toMatch(/\.post-gallery-row \{[^}]*align-items: flex-start/);
+  });
+});

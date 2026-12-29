@@ -163,6 +163,15 @@ paths:
     - **글 사진** `POST /api/upload/post-image` → `{url,width,height}` · t240·t800·**t1280**(큰 화면용)을 응답 전에 만든다 · `PostAsset` 에 올린 사람을 적는다. 치수·큰 썸네일 여부는 그 기록이 이긴다(`applyAssetInfo` — 화면이 보낸 값을 믿지 않는다).
       ⚠️ **글을 지우거나 사진을 빼도 남의 파일을 지우지 않는다** — `lib/postAssets.ts cleanupPostImages` 는 **그 글쓴이가 글쓰기로 올린 것** 가운데 **어느 글·작업본도 안 쓰는 것**만 지운다(`images` 를 그대로 지우면 API 로 남의 작품 주소를 넣은 글 하나로 남의 파일이 지워진다). 버려진 사진은 3일 뒤(이 기기에만 있는 글이 들고 있을 수 있다) 한 시간에 한 번.
       `deleteUploadedFile` 은 썸네일 세 폴더(`ALL_THUMB_DIRS`)를 다 지운다.
+    - **사진 크기 직접 정하기**(2026-12-29, 칼럼 필진 요청 "이미지 사이즈를 조절하고 싶다" — 세 가지 크기는 모두 본문 폭 이상이라 세로 사진 한 장이 화면을 넘겼다) — figure·gallery 의 `displayWidth`(px, 사진 160·모음 320 ~ 1040).
+      PC 는 양옆 손잡이(`post-editor/nodes/ResizeBox.tsx`, 키보드 ←→), 휴대폰은 도구의 크기 막대(`PhotoTools`, 5% 씩 26칸). 둘 다 `lib/postLayout.ts pickMediaWidth` 로 저장값을 정한다(본문 폭·넓게 ±8px 는 그 크기에 붙는다). 세 단추는 그대로 — 누르면 `displayWidth` 를 비운다.
+      ⚠️ **감도는 손이 움직인 만큼(1:1) · 1% 씩**(`dragMediaWidth`) — 처음엔 가장자리가 손을 따라오게 2배였는데 세로 사진은 1px 에 높이가 2.7px 씩 바뀌었고, 휴대폰 막대는 손가락 1px 에 3.8px 였다(사용자 "너무 민감해"). 되돌리지 말 것.
+      ⚠️ **비율(%)이 아니라 PC 에서의 px** 로 저장한다 — 화면에서는 `min(100%, 폭)`. 비율이면 PC 에서 60% 로 줄인 세로 사진이 휴대폰에서 210px 로 작아진다.
+      ⚠️ 안 정했으면 `displayWidth` 를 **아예 싣지 않는다**(서버 `mediaSize` · 화면 `savableDoc`) — null 로 실으면 옛 글을 그대로 다시 올려도 '내용이 바뀐 글'이 된다(규칙 101).
+      ⚠️ 편집기의 글 칸은 **1136 = 1040 + 양옆 48**(`PostEditor` 본문·미리보기 두 곳). 1040 이던 때는 편집기의 [넓게]가 944, 올린 글은 1040 이었다 — 끌어서 맞춘 크기 = 올린 크기여야 한다.
+      ⚠️ 스크롤 칸(`data-editor-scroll`)의 `relative` 를 지우지 말 것 — 사진 도구 막대가 스크롤해도 제자리에 떠 있었다. 막대는 사진 윗변이 안 보이면 보이는 자리의 위쪽에 머문다(`mediaMenuOptions`), 손잡이는 `position: sticky`.
+      ⚠️ `.post-gallery-row` 의 `align-items: flex-start` 를 지우지 말 것 — 기본값이면 **사파리가 폭이 바뀐 뒤에도 칸 높이를 옛 값으로** 둬 사진 위아래가 잘린다(WebKit 실측 — 휴대폰을 돌릴 때도).
+      회귀: 양쪽 `postDoc.test.ts` · `content-date.test.ts` · `communityEditorScreens` · e2e `79` J · 하니스 `scratchpad/community-editor/resize.mjs`(크롬·사파리 엔진 26항목).
     - 목록은 `rowSelect` 로 **문서 JSON 을 안 읽는다**(요약은 `excerpt`). 목록·이 탭의 다른 글·필진 띠에 `include` 를 되살리지 말 것.
     - 화면: 목록 `Community` 머리 · 글자 탭(`role=tab`, DESIGN.md — 알약 금지) · 탭 소개 · 필진의 새 글(필진 탭 실명 글 3, 1쪽에서만) · 최신/인기(`role=radio`) · 목록형/카드형 · 이번 주 인기글 · 휴대폰 떠 있는 [글쓰기]. 글 화면 = 경로(커뮤니티 / 탭) · 읽기 진행 막대(본문 기준) · 크게 보기 · 작성자 카드(이웃·홈페이지) · 이 탭의 다른 글. 새 글은 글 화면의 "글을 올렸어요 [공유]" 줄이 알린다(알림을 겹쳐 띄우지 않는다).
     - **붙여넣기 — 글이 같이 오면 글로**(2026-12-06 사용자 신고 "Word 를 복붙하니 사진으로 들어간다") — Word·한글·엑셀·파워포인트는 고른 부분을 글(HTML·텍스트)과 함께

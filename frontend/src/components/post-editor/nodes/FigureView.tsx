@@ -1,8 +1,9 @@
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
-import { GripVertical, Loader2, RotateCw, Trash2 } from 'lucide-react';
+import { Loader2, RotateCw, Trash2 } from 'lucide-react';
 import { useUpload, retryUpload, forgetUpload } from '../uploadStore';
 import { focusAfter } from '../focusAfter';
 import CaptionInput from './CaptionInput';
+import ResizeBox from './ResizeBox';
 import PostImage from '@/components/post/PostImage';
 import { imageRatio } from '@/lib/postLayout';
 import type { FigureAttrs } from '@/lib/postDoc';
@@ -31,43 +32,40 @@ export default function FigureView({ node, editor, selected, updateAttributes, d
 
   return (
     <NodeViewWrapper className="post-figure-inner" data-selected={selected ? '' : undefined}>
-      {editor.isEditable && (
-        <div data-drag-handle draggable="true" className="post-drag-handle" title="끌어서 옮기기" aria-hidden="true">
-          <GripVertical size={16} />
-        </div>
-      )}
-      <div className="post-figure-frame" style={{ aspectRatio: String(ratio) }}>
-        {showPreview ? (
-          <img src={up!.previewUrl} alt="" draggable={false} className="block h-full w-full object-contain" />
-        ) : a.src ? (
-          <PostImage attrs={a} size={a.size} alt={a.alt || a.caption || ''} />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-gray-50 text-sm text-gray-500">사진을 불러올 수 없어요</div>
-        )}
+      <ResizeBox editor={editor} kind="figure" attrs={a} selected={selected} getPos={getPos}>
+        <div className="post-figure-frame" style={{ aspectRatio: String(ratio) }}>
+          {showPreview ? (
+            <img src={up!.previewUrl} alt="" draggable={false} className="block h-full w-full object-contain" />
+          ) : a.src ? (
+            <PostImage attrs={a} size={a.size} displayWidth={a.displayWidth} alt={a.alt || a.caption || ''} />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gray-50 text-sm text-gray-500">사진을 불러올 수 없어요</div>
+          )}
 
-        {pending && up!.status !== 'error' && (
-          <div className="post-upload-bar" role="status" aria-live="polite">
-            <Loader2 size={14} className="shrink-0 animate-spin" />
-            <span className="whitespace-nowrap">{up!.status === 'queued' ? '기다리는 중' : `올리는 중 ${Math.round(up!.progress * 100)}%`}</span>
-            <span className="h-[3px] min-w-0 flex-1 overflow-hidden bg-gray-200"><span className="block h-full bg-gray-900 transition-[width]" style={{ width: `${Math.round(up!.progress * 100)}%` }} /></span>
-          </div>
-        )}
-        {up?.status === 'error' && (
-          <div className="post-upload-error" data-nv-control role="alert">
-            <span className="min-w-0 text-[12px] leading-snug text-accent">{up.error || '사진을 올리지 못했어요.'}</span>
-            <span className="flex shrink-0 gap-1">
-              <button type="button" onClick={() => retryUpload(up.id)} className="post-mini-btn"><RotateCw size={13} />다시</button>
-              <button
-                type="button"
-                onClick={() => (replacing ? updateAttributes({ uploadId: null }) : removeSelf())}
-                className="post-mini-btn"
-              >
-                {replacing ? '취소' : <><Trash2 size={13} />지우기</>}
-              </button>
-            </span>
-          </div>
-        )}
-      </div>
+          {pending && up!.status !== 'error' && (
+            <div className="post-upload-bar" role="status" aria-live="polite">
+              <Loader2 size={14} className="shrink-0 animate-spin" />
+              <span className="whitespace-nowrap">{up!.status === 'queued' ? '기다리는 중' : `올리는 중 ${Math.round(up!.progress * 100)}%`}</span>
+              <span className="h-[3px] min-w-0 flex-1 overflow-hidden bg-gray-200"><span className="block h-full bg-gray-900 transition-[width]" style={{ width: `${Math.round(up!.progress * 100)}%` }} /></span>
+            </div>
+          )}
+          {up?.status === 'error' && (
+            <div className="post-upload-error" data-nv-control role="alert">
+              <span className="min-w-0 text-[12px] leading-snug text-accent">{up.error || '사진을 올리지 못했어요.'}</span>
+              <span className="flex shrink-0 gap-1">
+                <button type="button" onClick={() => retryUpload(up.id)} className="post-mini-btn"><RotateCw size={13} />다시</button>
+                <button
+                  type="button"
+                  onClick={() => (replacing ? updateAttributes({ uploadId: null }) : removeSelf())}
+                  className="post-mini-btn"
+                >
+                  {replacing ? '취소' : <><Trash2 size={13} />지우기</>}
+                </button>
+              </span>
+            </div>
+          )}
+        </div>
+      </ResizeBox>
       <CaptionInput
         value={a.caption ?? ''}
         visible={selected}

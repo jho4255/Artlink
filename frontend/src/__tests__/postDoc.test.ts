@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as fe from '@/lib/postDoc';
-import { balancedRows, galleryRows, imageRatio, imageSources, sizesFor, variantUrl } from '@/lib/postLayout';
+import { balancedRows, galleryRows, imageRatio, imageSources, dragMediaWidth, MEDIA_SLIDER, mediaBox, mediaSizeName, percentWidth, pickMediaWidth, sizesFor, sliderPercent, variantUrl } from '@/lib/postLayout';
 
 const SERVER = readFileSync(join(__dirname, '../../../backend/src/lib/postDoc.ts'), 'utf8');
 /** 서버 소스에서 `export const NAME = [ ... ] as const` 의 값 목록 */
@@ -30,6 +30,11 @@ describe('서버와 같은 목록', () => {
 
   it.each(['textChars', 'images', 'galleryItems', 'titleChars', 'captionChars', 'altChars', 'videos', 'pollOptionsMin', 'pollOptionsMax', 'pollQuestionChars', 'pollOptionChars', 'pollMaxDays'] as const)('한도 %s', (key) => {
     expect(fe.POST_DOC_LIMITS[key]).toBe(serverLimit(key));
+  });
+
+  it('직접 정한 사진 크기의 범위(MEDIA_WIDTH)', () => {
+    const line = SERVER.match(/export const MEDIA_WIDTH = \{([^}]+)\}/)![1]!;
+    expect(Object.fromEntries([...line.matchAll(/(\w+): (\d+)/g)].map((m) => [m[1], Number(m[2])]))).toEqual({ ...fe.MEDIA_WIDTH });
   });
 });
 
@@ -134,5 +139,55 @@ describe('사진 배치', () => {
     expect(sizesFor('text')).toBe('(min-width: 740px) 680px, 100vw');
     expect(sizesFor('wide', 2)).toBe('(min-width: 1100px) 520px, 50vw');
     expect(sizesFor('full')).toBe('100vw');
+  });
+});
+
+describe('사진 크기 직접 정하기 (2026-12-29)', () => {
+  it('★ 고른 폭 → 저장할 값: 범위 안으로 · 본문 폭과 넓게 근처는 그 크기에 붙는다 · 모음은 320 부터', () => {
+    expect(pickMediaWidth('figure', 408.4)).toEqual({ size: 'text', displayWidth: 408 });
+    expect(pickMediaWidth('figure', 20)).toEqual({ size: 'text', displayWidth: 160 });
+    expect(pickMediaWidth('gallery', 20)).toEqual({ size: 'text', displayWidth: 320 });
+    for (const px of [672, 680, 688]) expect(pickMediaWidth('figure', px)).toEqual({ size: 'text', displayWidth: null });
+    expect(pickMediaWidth('figure', 690)).toEqual({ size: 'text', displayWidth: 690 });
+    for (const px of [1032, 1040, 5000]) expect(pickMediaWidth('figure', px)).toEqual({ size: 'wide', displayWidth: null });
+    // 창이 좁아도 끝까지 끌면 '넓게' · 본문 폭도 안 나오는 창에서는 본문 폭
+    expect(pickMediaWidth('figure', 2000, 900)).toEqual({ size: 'wide', displayWidth: null });
+    expect(pickMediaWidth('figure', 850, 900)).toEqual({ size: 'text', displayWidth: 850 });
+    expect(pickMediaWidth('figure', 2000, 600)).toEqual({ size: 'text', displayWidth: null });
+  });
+
+  it('★ 손잡이는 손이 움직인 만큼만(1:1) · 1% 씩 · 살짝 떨린 건 무시한다 — 2배로 되돌리면 "너무 민감하다"', () => {
+    for (const dx of [-300, -136, -40, 60, 200]) expect(Math.abs(dragMediaWidth(680, dx) - (680 + dx))).toBeLessThanOrEqual(3.5);
+    for (const dx of [-2, 0, 2]) expect(dragMediaWidth(413, dx)).toBe(413);
+    const seen = new Set(Array.from({ length: 69 }, (_, i) => dragMediaWidth(408, i)));
+    expect(seen.size).toBeLessThanOrEqual(11);   // 68px 끄는 동안 열 번쯤만 바뀐다
+  });
+
+  it('★ 휴대폰 막대 — 칸이 30 을 넘지 않고, 모든 칸이 저장 → 다시 열어도 같은 칸이다 · 끝은 넓게 · 100 은 본문 폭', () => {
+    for (const kind of ['figure', 'gallery'] as const) {
+      const min = MEDIA_SLIDER.min(kind);
+      expect((MEDIA_SLIDER.max - min) / MEDIA_SLIDER.step).toBeLessThanOrEqual(30);
+      for (let v = min; v <= MEDIA_SLIDER.max; v += MEDIA_SLIDER.step) expect(sliderPercent(pickMediaWidth(kind, percentWidth(v)))).toBe(v);
+    }
+    expect(pickMediaWidth('figure', percentWidth(MEDIA_SLIDER.max))).toEqual({ size: 'wide', displayWidth: null });
+    expect(pickMediaWidth('figure', percentWidth(100))).toEqual({ size: 'text', displayWidth: null });
+  });
+
+  it('칸의 클래스·이름·받을 사진 크기', () => {
+    expect(mediaBox({ size: 'text', displayWidth: 408 })).toEqual({ className: 'size-text has-width', width: '408px' });
+    expect(mediaBox({ size: 'wide' })).toEqual({ className: 'size-wide', width: null });
+    expect(mediaBox({})).toEqual({ className: 'size-text', width: null });
+    expect([{ displayWidth: 408 }, { size: 'wide' as const }, { size: 'full' as const }, {}].map(mediaSizeName)).toEqual(['60%', '넓게', '화면 폭', '본문 폭']);
+    expect(sizesFor('text', 1, 408)).toBe('(min-width: 468px) 408px, 100vw');
+    expect(sizesFor('text', 2, 800)).toBe('(min-width: 860px) 400px, 50vw');
+  });
+
+  it('안 정한 크기는 저장할 문서에 싣지 않는다', () => {
+    const doc = (displayWidth: number | null) => ({ type: 'doc' as const, content: [
+      { type: 'figure', attrs: { src: '/uploads/a.jpg', size: 'text', displayWidth } },
+      { type: 'gallery', attrs: { items: [{ src: '/uploads/b.jpg' }], size: 'text', displayWidth } },
+    ] });
+    expect(fe.savableDoc(doc(null)).content.map((n) => 'displayWidth' in n.attrs!)).toEqual([false, false]);
+    expect(fe.savableDoc(doc(400)).content.map((n) => n.attrs!.displayWidth)).toEqual([400, 400]);
   });
 });

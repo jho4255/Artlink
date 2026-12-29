@@ -3,12 +3,13 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { ArrowDown, ArrowUp, Captions, Crop, ImagePlus, Pencil, Replace, Trash2, Type, Ungroup } from 'lucide-react';
 import { moveBlock } from './extensions';
 import { forgetUpload } from './uploadStore';
-import { ungroupGallery } from './imageOps';
-import type { FigureSize, GalleryLayout, PostImageAttrs } from '@/lib/postDoc';
+import { setNodeAttrs, ungroupGallery } from './imageOps';
+import { type FigureSize, type GalleryLayout, type MediaSizeAttrs, type PostImageAttrs } from '@/lib/postDoc';
+import { MEDIA_SLIDER, mediaSizeName, percentWidth, pickMediaWidth, sliderPercent } from '@/lib/postLayout';
 
 /**
  * 고른 사진·모음·영상·동영상·투표의 도구 — 넓은 화면은 그 위에 떠 있는 막대(BubbleMenu), 휴대폰은 아래 막대 자리를 대신한다.
- * 크기(본문 폭·넓게·화면 폭) · 모음 배치(줄·격자·넘겨 보기) · 자르기 · 설명 · 대체 글 · 바꾸기 · 사진 더하기 · 풀기 · 투표 고치기 · 위/아래 · 삭제.
+ * 크기(본문 폭·넓게·화면 폭 — 그 사이는 넓은 화면은 사진 양옆 손잡이(nodes/ResizeBox), 휴대폰은 여기 막대) · 모음 배치(줄·격자·넘겨 보기) · 자르기 · 설명 · 대체 글 · 바꾸기 · 사진 더하기 · 풀기 · 투표 고치기 · 위/아래 · 삭제.
  * (표지 고르기는 없앴다 — 표지는 늘 첫 사진, 2026-11-13)
  */
 export interface PhotoToolActions {
@@ -30,7 +31,7 @@ const TOOL_NAME: Record<string, { toolbar: string; remove: string }> = {
 const SIZES: [FigureSize, string][] = [['text', '본문 폭'], ['wide', '넓게'], ['full', '화면 폭']];
 const LAYOUTS: [GalleryLayout, string][] = [['row', '줄'], ['grid', '격자'], ['slide', '넘겨 보기']];
 
-function Segmented<T extends string>({ value, options, onChange, label, compact }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; compact?: boolean }) {
+function Segmented<T extends string>({ value, options, onChange, label, compact }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string; compact?: boolean }) {
   return (
     <div role="radiogroup" aria-label={label} className={`flex shrink-0 gap-0.5 rounded-lg border border-gray-200 p-0.5 ${compact ? '' : 'w-full'}`}>
       {options.map(([v, name]) => (
@@ -68,8 +69,7 @@ export default function PhotoTools({ editor, node, pos, actions, compact = false
 }) {
   const type = node.type.name;
   const a = node.attrs as Record<string, unknown>;
-  const setAttrs = (patch: Record<string, unknown>) =>
-    editor.chain().command(({ tr }) => { tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...patch }); return true; }).setNodeSelection(pos).run();
+  const setAttrs = (patch: Record<string, unknown>) => setNodeAttrs(editor, pos, patch);
   const focusCaption = () => {
     const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
     dom?.querySelector<HTMLInputElement>('.post-caption-edit input')?.focus();
@@ -80,9 +80,24 @@ export default function PhotoTools({ editor, node, pos, actions, compact = false
     editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).run();
   };
   const iconSize = compact ? 15 : 19;
+  const kind = type === 'gallery' ? 'gallery' : 'figure';
+  const size = a as MediaSizeAttrs;
 
   const sizeControl = (type === 'figure' || type === 'gallery') && (
-    <Segmented label="사진 크기" compact={compact} value={(a.size as FigureSize) ?? 'text'} options={SIZES} onChange={(size) => setAttrs({ size })} />
+    <Segmented label="사진 크기" compact={compact} value={size.displayWidth ? null : size.size ?? 'text'} options={SIZES} onChange={(v) => setAttrs({ size: v, displayWidth: null })} />
+  );
+  // 휴대폰 — 정한 크기는 PC 에서의 폭이다(휴대폰에서는 화면 폭을 넘지 않는다). 그래서 값에 'PC' 를 붙인다
+  const widthSlider = sizeControl && !compact && (
+    <label className="flex h-10 items-center gap-3 px-1 text-[13px] text-gray-600">
+      <span className="shrink-0">크기</span>
+      <input
+        type="range" min={MEDIA_SLIDER.min(kind)} max={MEDIA_SLIDER.max} step={MEDIA_SLIDER.step} value={sliderPercent(size)}
+        aria-label="사진 크기 조절" aria-valuetext={mediaSizeName(size)}
+        onChange={(e) => setAttrs(pickMediaWidth(kind, percentWidth(Number(e.target.value))))}
+        className="h-10 min-w-0 flex-1 accent-gray-900"
+      />
+      <span className="w-[62px] shrink-0 text-right tabular-nums text-gray-900">{size.displayWidth ? `PC ${mediaSizeName(size)}` : mediaSizeName(size)}</span>
+    </label>
   );
   const layoutControl = type === 'gallery' && (
     <Segmented label="모음 배치" compact={compact} value={(a.layout as GalleryLayout) ?? 'row'} options={LAYOUTS} onChange={(layout) => setAttrs({ layout })} />
@@ -118,7 +133,7 @@ export default function PhotoTools({ editor, node, pos, actions, compact = false
   return (
     <div className="px-3 pb-1 pt-2.5">
       {(layoutControl || sizeControl) && (
-        <div className="flex flex-col gap-1.5">{layoutControl}{sizeControl}</div>
+        <div className="flex flex-col gap-1.5">{layoutControl}{sizeControl}{widthSlider}</div>
       )}
       <div role="toolbar" aria-label={TOOL_NAME[type]?.toolbar ?? '사진 도구'}
         className="mt-1.5 flex gap-0.5 overflow-x-auto scrollbar-hide [touch-action:pan-x]">

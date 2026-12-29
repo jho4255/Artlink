@@ -3062,11 +3062,11 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
   - `PostAsset`(url unique · userId · width · height) — 글쓰기로 올린 사진의 주인과 치수. 정리의 근거.
   - `CommunityWriter`(userId PK · addedById) — 필진.
 - **문서 규칙**(`lib/postDoc.ts` 서버 ↔ 화면 거울): 블록 `paragraph·heading(2·3)·bulletList·orderedList·blockquote(line=인용구·pull=강조 문장)·horizontalRule·figure·gallery·callout(tip·note)·youtube(붙여 넣기만)·video(파일, 10개)·poll(한 글에 하나, 보기 2~10)`,
-  서식 `bold·italic·underline·strike·highlight·link`, 사진 크기 `text·wide·full`, 모음 배치 `row·grid·slide`(12장), 한도(글자 3만 · 사진 100 · 블록 1,500 · JSON 60만 자).
+  서식 `bold·italic·underline·strike·highlight·link`, 사진 크기 `text·wide·full` 또는 직접 정한 폭 `displayWidth`(px, 사진 160·모음 320 ~ 1040 — 정했을 때만 싣는다, 2026-12-29), 모음 배치 `row·grid·slide`(12장), 한도(글자 3만 · 사진 100 · 블록 1,500 · JSON 60만 자).
   등록은 엄격(400 이유 목록), 작업본은 느슨(버리고 저장). 사진 치수·큰 썸네일 여부는 `PostAsset` 이 이긴다(`applyAssetInfo`).
 - **화면**
-  - `components/post-editor/` — `PostEditor`(화면·저장·안내 띠) · `extensions`(figure·gallery·youtube·video·poll·callout·highlight·블록 속성) · `nodes/`(사진·모음·영상·동영상·투표 NodeView, 설명 칸) ·
-    `Toolbar`(PC 위 / 휴대폰 자판 위 — 사진·동영상·투표·인용구·강조 문장) · `formatState`(켜짐 상태 훅) · `PhotoTools`(크기·배치·자르기·설명·대체 글·바꾸기·더하기·풀기·투표 고치기·위아래·삭제) · `CropDialog`(따로 받는 청크) ·
+  - `components/post-editor/` — `PostEditor`(화면·저장·안내 띠) · `extensions`(figure·gallery·youtube·video·poll·callout·highlight·블록 속성) · `nodes/`(사진·모음·영상·동영상·투표 NodeView, 설명 칸, `ResizeBox` = 양옆 크기 손잡이) ·
+    `Toolbar`(PC 위 / 휴대폰 자판 위 — 사진·동영상·투표·인용구·강조 문장) · `formatState`(켜짐 상태 훅) · `PhotoTools`(크기(휴대폰은 막대도)·배치·자르기·설명·대체 글·바꾸기·더하기·풀기·투표 고치기·위아래·삭제) · `CropDialog`(따로 받는 청크) ·
     `PollDialog`(질문·보기·복수·마감 — 표가 있으면 마감만) · `uploadStore`(사진·동영상 동시 2개·재시도·HEIC/크기 검사) · `imageOps` · `postBackup` · `EditorDialog`.
   - `lib/postAutosave.ts` 자동 저장 상태 기계 · `lib/postLayout.ts`(정렬 줄·srcset) · `lib/swUpdate.ts holdReload`(쓰는 중 새 배포 새로고침 미루기) · `lib/axios.ts skipAuthLogout`.
   - `components/post/` — `PostBody`·`PostImage`·`PostGalleryLayout`(넘겨 보기는 한 장씩, 틀은 화면 높이 75% 안)·`PostYoutube`(썸네일 facade)·`PostVideo`·`PostPoll`(정의만/누를 수 있는 것)·`ProfilePopover`(이름 → 홈페이지·이웃). 편집기와 같은 `.post-body` CSS.
@@ -3077,7 +3077,7 @@ jsdom 테스트는 로딩 분기를 거의 안 지나 못 잡았고, 배포 후 
 - **붙여넣기(2026-12-06)**: Word·한글·엑셀은 글과 함께 '그 부분을 찍은 그림'(image/png)도 클립보드에 올린다 — 글(text/plain)이 있고 HTML 에도 태그 밖 글자가 있으면 **글로 넣는다**(`lib/pasteKind.ts pastedFiles`, ArtTalk 입력칸도 같은 함수). 그림만 온 것([이미지 복사]·캡처)은 사진으로. 회귀 `pasteAndMobileMenu.test.ts` · e2e `79` I · `85` M.
 - **2차(2026-11-13 로컬 확인 뒤)**: 표지 고르기 없앰(첫 사진) · 넘겨 보기 한 장씩 · [동영상]은 파일(유튜브는 붙여 넣기만) · 인용구/강조 문장 · 투표 · 답글 한 단계(댓글 @멘션 없앰) · 이름 → 프로필 카드 · 목록 페이지 번호. 규칙은 CLAUDE.md 80 의 '2차'.
 - **알림**: 댓글 → 글쓴이 `POST_COMMENT` · 답글 → 받은 사람 `COMMENT_REPLY`(링크 `?comment=`) · 필진 탭 새 글 → 이웃 `POST_NEW` · **글 좋아요 → 글쓴이 `POST_LIKE`(2026-11-14, 글마다 24시간 한 줄로 합침 — `notifyPostLike`, 글마다 advisory lock `LOCK_NS.postLikeNotes`)**.
-- **검증**: backend `postDoc.test.ts` 35 · `community-editor.test.ts` 54 · frontend `postDoc`·`postAutosave`·`communityEditorScreens` 39·`communityRound2` 13 · e2e `79-community-editor` 8(+ `36`·`38`·`39` 새 화면으로) ·
+- **검증**: backend `postDoc.test.ts` 36 · `community-editor.test.ts` 54 · frontend `postDoc`·`postAutosave`·`communityEditorScreens`·`communityRound2` · e2e `79-community-editor` 10(+ `36`·`38`·`39` 새 화면으로) ·
   하니스 `scratchpad/community-editor/{smoke,look,look-editor,look2,editor2}.js`(크롬·사파리 엔진, PC·휴대폰 — 사파리 엔진은 이 PC 에 미디어가 없어 동영상 단계만 건너뛴다). 진짜 휴대폰 자판(에뮬레이터·실기기)은 아직.
 
 ## ArtStory 홈 공개 — 블라인드 스토리 방식 (2026-11-14, CLAUDE.md 81)

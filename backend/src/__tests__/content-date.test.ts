@@ -181,6 +181,14 @@ describe('커뮤니티 글', () => {
     expect((await testPrisma.post.findUniqueOrThrow({ where: { id } })).doc).not.toBeNull();
   });
 
+  it('★ 사진 크기를 바꾸면 고친 글 · 크기를 안 정한 채(null) 다시 올리면 그대로 (2026-12-29)', async () => {
+    const figure = (attrs: object) => ({ doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '사진 글' }] }, { type: 'figure', attrs: { src: IMG(1), size: 'text', ...attrs } }] } });
+    expect(await moved(save(figure({})))).toBe(true);
+    expect(await moved(save(figure({ displayWidth: null })))).toBe(false);
+    expect(await moved(save(figure({ displayWidth: 408 })))).toBe(true);
+    expect(await moved(save(figure({ displayWidth: 408 })))).toBe(false);
+  });
+
   it('★ 조회 · 좋아요 · 댓글 · 고정 · 공지 · 시리즈 · 탭 옮기기로는 안 바뀐다', async () => {
     const other = await tab('작업일지');
     const s = await request.post('/api/community/series').set(artist).send({ title: '묶음' });

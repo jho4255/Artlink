@@ -63,6 +63,13 @@ export function insertVideos(editor: Editor, files: File[], at?: number): void {
   insertBlocks(editor, nodes, at);
 }
 
+/** 그 자리 노드의 속성을 바꾸고 고른 채로 둔다 */
+export function setNodeAttrs(editor: Editor, pos: number, patch: Record<string, unknown>): void {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  editor.chain().command(({ tr }) => { tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...patch }); return true; }).setNodeSelection(pos).run();
+}
+
 /** 고른 모음에 사진을 더한다 */
 export function addToGallery(editor: Editor, pos: number, files: File[]): number {
   const node = editor.state.doc.nodeAt(pos);
@@ -152,6 +159,6 @@ export function ungroupGallery(editor: Editor, pos: number): void {
   const node = editor.state.doc.nodeAt(pos);
   if (!node || node.type.name !== 'gallery') return;
   const items = (node.attrs.items as PostImageAttrs[]) ?? [];
-  const figures = items.map((it) => ({ type: 'figure', attrs: { ...it, caption: '', size: node.attrs.size ?? 'text' } }));
+  const figures = items.map((it) => ({ type: 'figure', attrs: { ...it, caption: '', size: node.attrs.size ?? 'text', displayWidth: node.attrs.displayWidth ?? null } }));
   editor.chain().focus().insertContentAt({ from: pos, to: pos + node.nodeSize }, figures).run();
 }

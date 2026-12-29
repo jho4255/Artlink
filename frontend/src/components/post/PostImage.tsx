@@ -8,9 +8,10 @@ import type { FigureSize, PostImageAttrs } from '@/lib/postDoc';
  * - 썸네일이 없으면(옛 사진·생성 실패) 원본으로 되돌린다 — 후보 하나가 404 여도 사진이 깨지지 않게.
  * - 자리는 부모가 aspect-ratio 로 잡는다(늦게 떠도 글이 밀리지 않는다). 사진은 자르지 않는다.
  */
-export default function PostImage({ attrs, size, columns = 1, alt, priority = false, className = '' }: {
+export default function PostImage({ attrs, size, displayWidth, columns = 1, alt, priority = false, className = '' }: {
   attrs: PostImageAttrs;
   size?: FigureSize;
+  displayWidth?: number | null;
   columns?: number;
   alt: string;
   priority?: boolean;
@@ -25,7 +26,7 @@ export default function PostImage({ attrs, size, columns = 1, alt, priority = fa
     <img
       src={fallback ? srcs.fallback : srcs.src}
       srcSet={fallback ? undefined : srcs.srcSet}
-      sizes={!fallback && srcs.srcSet ? sizesFor(size, columns) : undefined}
+      sizes={!fallback && srcs.srcSet ? sizesFor(size, columns, displayWidth) : undefined}
       alt={alt}
       loading={priority ? 'eager' : 'lazy'}
       fetchPriority={priority ? 'high' : undefined}

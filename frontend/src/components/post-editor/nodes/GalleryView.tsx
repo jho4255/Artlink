@@ -1,8 +1,9 @@
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
-import { GripVertical, Loader2, RotateCw, X } from 'lucide-react';
+import { Loader2, RotateCw, X } from 'lucide-react';
 import { useUpload, retryUpload, forgetUpload } from '../uploadStore';
 import { focusAfter } from '../focusAfter';
 import CaptionInput from './CaptionInput';
+import ResizeBox from './ResizeBox';
 import PostImage from '@/components/post/PostImage';
 import PostGalleryLayout from '@/components/post/PostGalleryLayout';
 import type { GalleryAttrs, GalleryLayout, PostImageAttrs } from '@/lib/postDoc';
@@ -23,26 +24,24 @@ export default function GalleryView({ node, editor, selected, updateAttributes, 
 
   return (
     <NodeViewWrapper className="post-gallery-inner" data-selected={selected ? '' : undefined}>
-      {editor.isEditable && (
-        <div data-drag-handle draggable="true" className="post-drag-handle" title="끌어서 옮기기" aria-hidden="true">
-          <GripVertical size={16} />
-        </div>
-      )}
-      <PostGalleryLayout
-        items={items.map((it) => it)}
-        layout={layout}
-        label={a.caption || '사진 모음'}
-        renderCell={(it, i, columns) => (
-          <GalleryCell
-            item={it}
-            index={i}
-            columns={columns}
-            size={a.size}
-            selected={selected}
-            onRemove={() => removeAt(i)}
-          />
-        )}
-      />
+      <ResizeBox editor={editor} kind="gallery" attrs={a} selected={selected} getPos={getPos}>
+        <PostGalleryLayout
+          items={items.map((it) => it)}
+          layout={layout}
+          label={a.caption || '사진 모음'}
+          renderCell={(it, i, columns) => (
+            <GalleryCell
+              item={it}
+              index={i}
+              columns={columns}
+              size={a.size}
+              displayWidth={a.displayWidth}
+              selected={selected}
+              onRemove={() => removeAt(i)}
+            />
+          )}
+        />
+      </ResizeBox>
       <CaptionInput
         value={a.caption ?? ''}
         visible={selected}
@@ -55,8 +54,8 @@ export default function GalleryView({ node, editor, selected, updateAttributes, 
   );
 }
 
-function GalleryCell({ item, index, columns, size, selected, onRemove }: {
-  item: PostImageAttrs; index: number; columns: number; size?: GalleryAttrs['size']; selected: boolean; onRemove: () => void;
+function GalleryCell({ item, index, columns, size, displayWidth, selected, onRemove }: {
+  item: PostImageAttrs; index: number; columns: number; size?: GalleryAttrs['size']; displayWidth?: number | null; selected: boolean; onRemove: () => void;
 }) {
   const up = useUpload(item.uploadId);
   const pending = !!up && up.status !== 'done';
@@ -65,7 +64,7 @@ function GalleryCell({ item, index, columns, size, selected, onRemove }: {
       {pending && up!.status !== 'error' ? (
         <img src={up!.previewUrl} alt="" draggable={false} className="block h-full w-full object-cover" />
       ) : item.src ? (
-        <PostImage attrs={item} size={size} columns={columns} alt={item.alt || `사진 ${index + 1}`} className="object-cover" />
+        <PostImage attrs={item} size={size} displayWidth={displayWidth} columns={columns} alt={item.alt || `사진 ${index + 1}`} className="object-cover" />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-gray-50 text-xs text-gray-500">사진 없음</div>
       )}

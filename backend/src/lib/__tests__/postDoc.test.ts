@@ -100,6 +100,20 @@ describe('사진', () => {
     expect(r.doc.content[0]!.attrs).toEqual({ src: IMG, width: null, height: null, alt: 'x'.repeat(POST_DOC_LIMITS.altChars), caption: '첫 줄 둘째', size: 'text', large: false });
   });
 
+  it('★ 직접 정한 폭 — 범위 안의 숫자만 받고, 정하지 않았으면 아예 싣지 않는다', () => {
+    const attrs = (type: string, a: object) => sanitizePostDoc(doc({ type, attrs: { ...(type === 'figure' ? { src: IMG } : { items: [{ src: IMG }, { src: IMG2 }] }), ...a } }), 'publish').doc.content[0]!.attrs!;
+    expect(attrs('figure', { size: 'wide', displayWidth: 408 })).toMatchObject({ size: 'text', displayWidth: 408 });   // 옛 화면은 본문 폭으로 그린다
+    expect(attrs('gallery', { displayWidth: 500 })).toMatchObject({ size: 'text', displayWidth: 500 });
+    for (const bad of [null, undefined, 0, 159, 1041, -300, NaN, '408', '1px;color:red', {}, [400]]) {
+      const a = attrs('figure', { size: 'wide', displayWidth: bad });
+      expect('displayWidth' in a, String(bad)).toBe(false);
+      expect(a.size).toBe('wide');
+    }
+    expect('displayWidth' in attrs('gallery', { displayWidth: 200 })).toBe(false);   // 모음은 320 부터
+    // 한 장만 남아 사진이 된 모음도 크기를 잃지 않는다
+    expect(sanitizePostDoc(doc({ type: 'gallery', attrs: { items: [{ src: IMG }], displayWidth: 500 } }), 'publish').doc.content[0]).toMatchObject({ type: 'figure', attrs: { displayWidth: 500 } });
+  });
+
   it('모아 놓기 — 항목은 정리되고, 한 장만 남으면 그냥 사진이 된다', () => {
     const g = sanitizePostDoc(doc({ type: 'gallery', attrs: { layout: 'grid', items: [{ src: IMG }, { src: IMG2 }], caption: '둘' } }), 'publish');
     expect(g.doc.content[0]!.type).toBe('gallery');

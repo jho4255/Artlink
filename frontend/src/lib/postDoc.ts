@@ -18,6 +18,8 @@ export const POST_MARKS = ['bold', 'italic', 'underline', 'strike', 'highlight',
 
 export const FIGURE_SIZES = ['text', 'wide', 'full'] as const;
 export const GALLERY_LAYOUTS = ['row', 'grid', 'slide'] as const;
+/** 직접 정한 사진 크기(`displayWidth`, PC 에서의 폭 px, 2026-12-29) — 사진 160 · 모음 320 부터 '넓게'(1040)까지. 정하지 않았으면 `size` 의 세 가지 */
+export const MEDIA_WIDTH = { figureMin: 160, galleryMin: 320, text: 680, max: 1040 } as const;
 export const QUOTE_VARIANTS = ['line', 'pull'] as const;
 export const CALLOUT_TONES = ['tip', 'note'] as const;
 
@@ -62,8 +64,10 @@ export interface PostImageAttrs {
   /** 편집 중에만 — 올리는 중인 사진(저장·보관에는 싣지 않는다) */
   uploadId?: string | null;
 }
-export interface FigureAttrs extends PostImageAttrs { caption?: string; size?: FigureSize }
-export interface GalleryAttrs { layout?: GalleryLayout; items?: PostImageAttrs[]; caption?: string; size?: FigureSize }
+/** 사진·모음의 크기 — `displayWidth`(직접 정한 폭)가 있으면 `size` 보다 먼저다(lib/postLayout.ts) */
+export interface MediaSizeAttrs { size?: FigureSize; displayWidth?: number | null }
+export interface FigureAttrs extends PostImageAttrs, MediaSizeAttrs { caption?: string }
+export interface GalleryAttrs extends MediaSizeAttrs { layout?: GalleryLayout; items?: PostImageAttrs[]; caption?: string }
 /** 동영상(파일) — 치수는 화면이 재서 싣는다(자리 예약). 편집 중에만 uploadId */
 export interface VideoAttrs { src: string | null; width: number | null; height: number | null; caption?: string; uploadId?: string | null }
 /** 투표 — 서버 PollDef 와 같은 모양. 보기 id 는 화면이 만든 무작위 값(글자를 고쳐도 표가 따라간다) */
@@ -185,12 +189,15 @@ export function savableDoc(doc: PostDoc): PostDoc {
         if (!a.src) continue;
         const rest: Record<string, unknown> = { ...a };
         delete rest.uploadId;   // 올리는 중 표시 — 저장할 값이 아니다
+        if (rest.displayWidth == null) delete rest.displayWidth;   // 안 정한 크기는 싣지 않는다(서버와 같은 모양)
         out.push({ ...n, attrs: rest });
       } else if (n.type === 'gallery') {
         const a = (n.attrs ?? {}) as unknown as GalleryAttrs;
         const items = (a.items ?? []).filter((it) => it.src).map((it) => { const c: Record<string, unknown> = { ...it }; delete c.uploadId; return c; });
         if (items.length === 0) continue;
-        out.push({ ...n, attrs: { ...a, items } as Record<string, unknown> });
+        const rest: Record<string, unknown> = { ...a, items };
+        if (rest.displayWidth == null) delete rest.displayWidth;
+        out.push({ ...n, attrs: rest });
       } else if (n.type === 'video') {
         const a = (n.attrs ?? {}) as unknown as VideoAttrs;
         if (!a.src) continue;   // 올리는 중·실패한 동영상은 싣지 않는다

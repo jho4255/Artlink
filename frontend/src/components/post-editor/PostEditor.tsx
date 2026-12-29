@@ -226,6 +226,11 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
   const [typing, setTyping] = useState(false);
   const [chars, setChars] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  // 사진 도구 — 사진 위. 사진이 화면보다 길어 윗변이 안 보이면 보이는 자리의 위쪽에 머물고(crossAxis), 사진이 다 지나가면 숨는다
+  const mediaMenuOptions = useMemo(() => ({
+    placement: 'top' as const, offset: 10, flip: false, shift: { crossAxis: true, padding: 8 }, hide: true, scrollTarget: scroller ?? undefined,
+  }), [scroller]);
   // 메뉴는 Esc 로 닫힌다 — 앱 뒤로 키도 `data-back-closes` 를 보고 Esc 를 보낸다(2026-11-21, 그 전엔 메뉴가 열린 채 글쓰기 화면을 떠났다)
   useEscapeKey(() => setMenuOpen(false), { enabled: menuOpen });
   // 알림 띠
@@ -872,8 +877,10 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
       {banner && <div className="shrink-0">{banner}</div>}
 
       {/* 본문 — 이 안에서만 스크롤 */}
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-editor-scroll>
-        <div className="mx-auto w-full max-w-[1040px] px-5 pb-10 pt-6 md:px-12 md:pt-12">
+      {/* relative — 사진 도구·글자 막대가 이 안에서 내용과 같이 움직인다(없으면 스크롤해도 제자리에 떠 있다).
+          폭 1136 = 1040(글 화면의 '넓게') + 양옆 48 — 끌어서 맞춘 크기가 올린 글과 같아야 한다 */}
+      <main ref={setScroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain" data-editor-scroll>
+        <div className="mx-auto w-full max-w-[1136px] px-5 pb-10 pt-6 md:px-12 md:pt-12">
           <div className="mx-auto max-w-[680px]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <label className="relative inline-flex items-center">
@@ -949,13 +956,14 @@ function EditorCore({ initial, tabs, isAdmin, onSwitchDraft, onDraftCreated }: {
       </main>
 
       {/* 넓은 화면 — 고른 사진 위 도구 · 글자를 고르면 뜨는 막대 · 빈 줄의 [+] */}
-      {fine && editor && (
+      {fine && editor && scroller && (
         <>
           <BubbleMenu
             editor={editor}
             pluginKey="postMediaMenu"
             shouldShow={({ state }) => state.selection instanceof NodeSelection && ['figure', 'gallery', 'youtube', 'video', 'poll'].includes(state.selection.node.type.name)}
-            options={{ placement: 'top', offset: 10 }}
+            options={mediaMenuOptions}
+            resizeDelay={0}
           >
             {media && <PhotoTools editor={editor} node={media.node} pos={media.pos} actions={photoActions} compact />}
           </BubbleMenu>
@@ -1237,7 +1245,7 @@ function PreviewOverlay({ doc, title, tabName, anonymous, width, onWidth, onClos
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={`mx-auto bg-white ${width === 'mobile' && fine ? 'my-6 w-[390px] shadow-[0_0_0_1px_rgba(0,0,0,0.06)]' : 'w-full'}`}>
-          <article className={`mx-auto ${width === 'mobile' && fine ? 'px-5 py-8' : 'max-w-[1040px] px-5 py-10 md:px-12 md:py-16'}`}>
+          <article className={`mx-auto ${width === 'mobile' && fine ? 'px-5 py-8' : 'max-w-[1136px] px-5 py-10 md:px-12 md:py-16'}`}>
             <div className="mx-auto max-w-[680px]">
               {tabName && <p className="text-[14px] font-medium text-accent">{tabName}</p>}
               <h1 className={`mt-3 font-semibold leading-[1.3] tracking-[-0.01em] text-gray-900 ${width === 'mobile' && fine ? 'text-[28px]' : 'text-[28px] md:text-[40px]'}`}>{title}</h1>
